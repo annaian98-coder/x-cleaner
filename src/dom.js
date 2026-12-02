@@ -15,10 +15,45 @@
     return null;
   }
 
-  XC.myHandle = function () {
+  // 로그인한 내 계정. 데스크톱은 왼쪽 메뉴의 프로필 링크에서 읽는다.
+  // 모바일 화면에는 그 링크가 없으므로, twid 쿠키의 계정 번호로
+  // 페이지에 들어 있는 초기 데이터(__INITIAL_STATE__)에서 아이디와 사진을 찾는다.
+  let meCache = null;
+
+  function meFromState() {
+    const c = document.cookie.match(/(?:^|;\s*)twid=([^;]+)/);
+    const id = c && (decodeURIComponent(c[1]).match(/(\d+)/) || [])[1];
+    if (!id) return null;
+    if (meCache && meCache.id === id) return meCache;
+    for (const s of document.scripts) {
+      const t = s.textContent;
+      if (!t || t.length < 100 || !t.includes("__INITIAL_STATE__")) continue;
+      const at = t.indexOf(`"${id}":{`);
+      if (at < 0) continue;
+      const chunk = t.slice(at, at + 6000);
+      const sn = chunk.match(/"screen_name":"([A-Za-z0-9_]{1,30})"/);
+      if (!sn) continue;
+      const img = chunk.match(/"profile_image_url_https":"([^"]+)"/);
+      meCache = { id, handle: sn[1].toLowerCase(), avatar: img ? img[1].replace(/\\\//g, "/") : "" };
+      return meCache;
+    }
+    return null;
+  }
+
+  XC.myInfo = function () {
     const a = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
-    if (!a) return null;
-    return (a.getAttribute("href") || "").replace(/^\//, "").split("/")[0].toLowerCase() || null;
+    const h = a && (a.getAttribute("href") || "").replace(/^\//, "").split("/")[0].toLowerCase();
+    if (h) {
+      const img = a.querySelector("img");
+      return { handle: h, avatar: (img && img.src) || "" };
+    }
+    const s = meFromState();
+    return s ? { handle: s.handle, avatar: s.avatar } : null;
+  };
+
+  XC.myHandle = function () {
+    const me = XC.myInfo();
+    return me ? me.handle : null;
   };
 
   // X 안에서 새로고침 없이 이동한다.

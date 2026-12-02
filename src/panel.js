@@ -78,6 +78,11 @@
     .wrap, .wrap * { transition-property: opacity !important; transition-duration: 300ms !important; }
     button:active { transform: none; }
   }
+  /* 휴대폰: 화면 폭에 맞추고, 입력칸을 눌러도 화면이 확대되지 않게 16px로 둔다. */
+  @media (max-width: 480px) {
+    .wrap { top: 8px; left: 8px; right: 8px; width: auto; max-height: calc(100dvh - 16px); }
+    input, textarea, select { font-size: 16px !important; line-height: 24px; }
+  }
   header.top { display: flex; align-items: center; gap: 8px; padding: 16px 16px 12px; }
   h1 { margin: 0; font-size: 18px; line-height: 28px; font-weight: 700; flex: 1; text-wrap: balance; }
   .body { overflow-y: auto; padding: 0 16px 16px; }
@@ -394,13 +399,12 @@
   }
 
   function renderHome() {
-    const link = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
-    const h = XC.myHandle();
+    const me = XC.myInfo();
+    const h = me && me.handle;
     $("#acctHandle").textContent = h ? "@" + h : "로그인한 계정을 찾지 못했습니다";
     $("#acctSub").textContent = h ? "이 계정의 글을 정리합니다" : "x.com에 로그인한 뒤 페이지를 새로고침하세요";
-    const img = link && link.querySelector("img");
-    if (img && img.src) {
-      $("#avatar").src = img.src;
+    if (me && me.avatar) {
+      $("#avatar").src = me.avatar;
       $("#avatar").hidden = false;
     }
     showResumeBanner();
