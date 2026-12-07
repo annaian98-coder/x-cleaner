@@ -21,15 +21,20 @@
   const icon = (name, size = 20) =>
     `<svg width="${size}" height="${size}" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="${P[name]}"/></svg>`;
 
-  const KIND_LABEL = { posts: "게시물", replies: "답글", reposts: "재게시", photos: "사진", videos: "동영상", likes: "마음" };
+  const KIND_LABEL = { posts: "트윗+답글", replies: "답글만", reposts: "재게시", photos: "사진", videos: "동영상", likes: "마음" };
   const TARGETS = [
-    ["posts", "게시물", "/with_replies"], // 게시물은 답글까지 내 글 전부라서 답글 탭에서 모은다
-    ["replies", "답글", "/with_replies"],
+    ["posts", "트윗+답글", "/with_replies"], // 게시물은 답글까지 내 글 전부라서 답글 탭에서 모은다
+    ["replies", "답글만", "/with_replies"],
     ["reposts", "재게시", "/reposts"],
     ["photos", "사진", "/media?filter=photo"],
     ["videos", "동영상", "/media"],
     ["likes", "마음", "/i/history/likes"],
   ];
+  // 고른 대상 아래에 보일 설명
+  const TARGET_HINT = {
+    posts: "내가 쓴 트윗과 답글(멘션)을 모두 지웁니다.",
+    replies: "답글(멘션)만 지우고 트윗은 남깁니다.",
+  };
 
   // ---------- 상태 ----------
   let host = null;
@@ -242,6 +247,7 @@
           <div class="grid3 target" role="group" aria-label="지울 곳">
             ${TARGETS.map(([k, label]) => `<button data-target="${k}" aria-pressed="false">${label}</button>`).join("")}
           </div>
+          <p class="hint" id="targetHint" hidden></p>
         </section>
 
         <section id="secFile" hidden>
@@ -527,6 +533,8 @@
     // 지울 곳 표시: 지금 열린 페이지와 연동
     const kind = curTarget();
     $$("[data-target]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.target === kind ? "true" : "false"));
+    $("#targetHint").hidden = !TARGET_HINT[kind];
+    $("#targetHint").textContent = TARGET_HINT[kind] || "";
     // 다른 탭으로 옮기면 미리보기로 모은 목록은 비운다(다른 탭 글이 섞이지 않게).
     if (mode === "page" && itemsBy.page.length && pageKindAtCollect && kind !== pageKindAtCollect && !collecting) {
       itemsBy.page = [];
