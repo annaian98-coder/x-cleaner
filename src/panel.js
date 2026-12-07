@@ -23,7 +23,7 @@
 
   const KIND_LABEL = { posts: "게시물", replies: "답글", reposts: "재게시", photos: "사진", videos: "동영상", likes: "마음" };
   const TARGETS = [
-    ["posts", "게시물", ""],
+    ["posts", "게시물", "/with_replies"], // 게시물은 답글까지 내 글 전부라서 답글 탭에서 모은다
     ["replies", "답글", "/with_replies"],
     ["reposts", "재게시", "/reposts"],
     ["photos", "사진", "/media?filter=photo"],
@@ -48,6 +48,26 @@
   let switchReason = "";
   let instantScanned = 0;
   let runKindFixed = "";
+  let chosen = null; // 답글 탭에서 고른 대상: "posts"(내 글 전부) 또는 "replies"(답글만)
+
+  // 지금 지울 대상. 게시물과 답글은 둘 다 답글 탭에서 모으므로 누른 버튼으로 나눈다.
+  function curTarget() {
+    const k = XC.pageKind();
+    if (k === "replies") return chosen === "posts" ? "posts" : "replies";
+    return k;
+  }
+  // 기본 정리에서 지울 종류: 답글은 답글만, 그 밖은 탭에 나온 것 전부
+  const pageTypes = () => (curTarget() === "replies" ? ["reply"] : XC.TYPES);
+
+  // 게시물 탭(답글이 안 보임)에 있으면 내 글 전부가 보이는 답글 탭으로 옮긴다.
+  async function ensureAllPostsPage() {
+    if (XC.pageKind() !== "posts") return;
+    const me = XC.myHandle();
+    if (!me) return;
+    chosen = "posts";
+    XC.gotoPath(`/${me}/with_replies`);
+    await new Promise((r) => setTimeout(r, 2500)); // X가 목록을 불러올 때까지 기다린다
+  }
   let lastRunMode = "page";
 
   const items = () => itemsBy[mode];
@@ -434,7 +454,7 @@
   // ---------- 조건 ----------
   function readFilters() {
     return {
-      types: mode === "archive" ? XC.TYPES.filter((t) => $(`input[data-type="${t}"]`).checked) : XC.TYPES,
+      types: mode === "archive" ? XC.TYPES.filter((t) => $(`input[data-type="${t}"]`).checked) : pageTypes(),
       from: normDate($("#from").value) || "",
       to: normDate($("#to").value) || "",
       include: $("#include").value,
@@ -505,7 +525,7 @@
     $("#condSum").textContent = condSummary();
 
     // 지울 곳 표시: 지금 열린 페이지와 연동
-    const kind = XC.pageKind();
+    const kind = curTarget();
     $$("[data-target]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.target === kind ? "true" : "false"));
     // 다른 탭으로 옮기면 미리보기로 모은 목록은 비운다(다른 탭 글이 섞이지 않게).
     if (mode === "page" && itemsBy.page.length && pageKindAtCollect && kind !== pageKindAtCollect && !collecting) {
@@ -652,9 +672,10 @@
   }
 
   async function startInstant() {
-    const kind = XC.pageKind();
+    await ensureAllPostsPage();
+    const kind = curTarget();
     if (!kind) return setMsg("위에서 지울 곳을 고르세요.", "warn");
-    const filters = { ...readFilters(), types: XC.TYPES, threadIds: new Set() }; // 타래는 나눠 불러와도 이어서 찾는다
+    const filters = { ...readFilters(), types: pageTypes(), threadIds: new Set() }; // 타래는 나눠 불러와도 이어서 찾는다
     instantScanned = 0;
     switchReason = "";
     const col = makeCollector();
@@ -681,10 +702,11 @@
       return;
     }
     if (XC.engine.isRunning() || !XC.pageKind()) return;
+    await ensureAllPostsPage();
     collecting = true;
     switchReason = "";
     itemsBy.page = [];
-    pageKindAtCollect = XC.pageKind();
+    pageKindAtCollect = curTarget();
     disarm();
     setMsg("모으는 중…");
     updateActions();
@@ -866,6 +888,7 @@
       b.addEventListener("click", () => {
         if (collecting) return;
         const t = TARGETS.find((x) => x[0] === b.dataset.target);
+        chosen = t[0];
         if (t[0] === "likes") XC.gotoPath(t[2]);
         else {
           const me = XC.myHandle();
