@@ -59,6 +59,7 @@
       likes: Number.isFinite(likes) ? likes : null,
       selfLiked: t.favorited === true || t.favorited === "true",
       media: XC.mediaOf(t),
+      replyTo: t.in_reply_to_status_id_str ? String(t.in_reply_to_status_id_str) : null,
       src: "archive",
     };
   }
@@ -111,7 +112,30 @@
     return ids;
   };
 
-  // f: { types, from, to, include, exclude, keepMinLikes, keepIds, keepPinned, pinnedIds(Set), keepSelfLiked }
+  // 남길 타래: 첫 글로 지정한 글과, 그 아래로 이어진 내 글(답글)을 찾는다.
+  // - 요청으로 불러온 글은 대화의 첫 글 ID(conv)가 있어서 바로 알 수 있다.
+  // - 아카이브 글은 답글 대상(replyTo)을 따라 올라가며 잇는다.
+  // threadIds는 바로 실행처럼 조금씩 나눠 거를 때도 이어지도록 밖에서 넘겨받아 계속 쓴다.
+  const byIdAsc = (a, b) => {
+    try {
+      const x = BigInt(a.id);
+      const y = BigInt(b.id);
+      return x < y ? -1 : x > y ? 1 : 0;
+    } catch (e) {
+      return 0;
+    }
+  };
+  function markThreads(items, roots, threadIds) {
+    for (const r of roots) threadIds.add(r);
+    const mine = items.filter((it) => it.type === "tweet" || it.type === "reply").sort(byIdAsc);
+    // 답글은 항상 대상 글보다 나중(ID가 큼)이므로 오래된 글부터 보면 한 번에 이어진다.
+    for (const it of mine) {
+      if (threadIds.has(it.id) || (it.conv && roots.has(it.conv)) || (it.replyTo && threadIds.has(it.replyTo))) threadIds.add(it.id);
+    }
+    return threadIds;
+  }
+
+  // f: { types, from, to, include, exclude, keepMinLikes, keepIds, keepThreads, threadIds(Set), keepPinned, pinnedIds(Set), keepSelfLiked }
   // from/to는 "YYYY-MM-DD", 둘 다 그 날을 포함한다(사용자 현지 시간 기준).
   XC.filterItems = function (items, f) {
     const types = new Set(f.types || XC.TYPES);
@@ -121,11 +145,24 @@
     const exc = XC.splitKeywords(f.exclude);
     const keepMin = f.keepMinLikes === "" || f.keepMinLikes == null ? null : Number(f.keepMinLikes);
     const keep = XC.parseIds(f.keepIds);
-    const stats = { noDate: 0 };
+    const roots = XC.parseIds(f.keepThreads);
+    const threadIds = roots.size ? markThreads(items, roots, f.threadIds || new Set()) : null;
+    const stats = { noDate: 0, thread: 0, threadUnknown: 0 };
     const out = items.filter((it) => {
       if (!types.has(it.type)) return false;
       if (keep.has(it.id)) return false;
       const mine = it.type === "tweet" || it.type === "reply";
+      if (threadIds && mine) {
+        if (threadIds.has(it.id)) {
+          stats.thread++;
+          return false; // 남길 타래에 속한 글
+        }
+        // 화면에서 읽은 답글은 어느 글에 단 답글인지 알 수 없다. 혹시 타래일 수 있으니 지우지 않는다.
+        if (it.type === "reply" && !it.conv && !it.replyTo) {
+          stats.threadUnknown++;
+          return false;
+        }
+      }
       if (f.keepPinned && mine && f.pinnedIds && f.pinnedIds.has(it.id)) return false; // 고정한 글
       if (f.keepSelfLiked && mine && it.selfLiked) return false; // 내가 마음 누른 내 글
       if (f.keepPhoto && it.media && it.media.photo) return false; // 사진 있는 글

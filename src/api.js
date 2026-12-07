@@ -374,7 +374,18 @@
       return { id: sid, type: "retweet", rtSource: true, date, text: (rt.legacy && rt.legacy.full_text) || text, likes: null, media: XC.mediaOf(rt.legacy), src: "api" };
     }
     const likes = l.favorite_count != null ? Number(l.favorite_count) : null;
-    return { id, type: l.in_reply_to_status_id_str ? "reply" : "tweet", date, text, likes, selfLiked: !!l.favorited, media, src: "api" };
+    return {
+      id,
+      type: l.in_reply_to_status_id_str ? "reply" : "tweet",
+      date,
+      text,
+      likes,
+      selfLiked: !!l.favorited,
+      media,
+      conv: l.conversation_id_str || null, // 대화(타래)의 첫 글 ID
+      replyTo: l.in_reply_to_status_id_str || null,
+      src: "api",
+    };
   }
 
   // 테스트용으로 밖에서도 쓸 수 있게 둔다.

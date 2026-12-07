@@ -256,6 +256,7 @@
           <label class="f">이 단어가 있는 글<input type="text" id="exclude" placeholder="예: 공지, 고정"></label>
           <label class="f">마음 이만큼 이상 받은 글<input type="number" id="keepLikes" min="0" placeholder="비우면 적용 안 함"></label>
           <label class="f">특정 글 (주소 또는 ID, 여러 개 가능)<textarea id="keepIds" placeholder="https://x.com/아이디/status/1234567890"></textarea></label>
+          <label class="f">타래 (첫 글 주소 또는 ID, 그 아래 이어진 내 글도 남김)<textarea id="keepThreads" placeholder="https://x.com/아이디/status/1234567890"></textarea></label>
           <p class="hint">마음은 원글이 올라온 날 기준입니다.</p>
         </section>
 
@@ -440,6 +441,7 @@
       exclude: $("#exclude").value,
       keepMinLikes: $("#keepLikes").value,
       keepIds: $("#keepIds").value,
+      keepThreads: $("#keepThreads").value,
       keepPinned: $("#keepPinned").checked,
       pinnedIds: pinnedSet,
       keepSelfLiked: $("#keepSelfLiked").checked,
@@ -463,6 +465,8 @@
     if (f.keepMinLikes !== "") keep.push(`마음 ${f.keepMinLikes}+`);
     const ids = XC.parseIds(f.keepIds).size;
     if (ids) keep.push(`글 ${ids}개`);
+    const threads = XC.parseIds(f.keepThreads).size;
+    if (threads) keep.push(`타래 ${threads}개`);
     if (keep.length) parts.push(keep.join("·") + " 남김");
     return parts.length ? parts.join(" / ") : "조건 없음 · 전부 지움";
   }
@@ -527,6 +531,7 @@
     $("#previewSummary").textContent = `지울 글 ${fmt(filtered.length)}개`;
     let note = XC.TYPES.filter((t) => c[t]).map((t) => `${XC.TYPE_LABEL[t]} ${fmt(c[t])}`).join(" · ");
     if (filtered.stats.noDate) note += `${note ? " / " : ""}날짜를 몰라 뺀 글 ${fmt(filtered.stats.noDate)}개`;
+    if (filtered.stats.threadUnknown) note += `${note ? " / " : ""}타래인지 몰라 남긴 답글 ${fmt(filtered.stats.threadUnknown)}개`;
     if (list.length > filtered.length) note += `${note ? " / " : ""}조건으로 남기는 글 ${fmt(list.length - filtered.length)}개`;
     $("#previewNote").textContent = note;
     $("#exportCsv").disabled = !filtered.length;
@@ -649,7 +654,7 @@
   async function startInstant() {
     const kind = XC.pageKind();
     if (!kind) return setMsg("위에서 지울 곳을 고르세요.", "warn");
-    const filters = { ...readFilters(), types: XC.TYPES };
+    const filters = { ...readFilters(), types: XC.TYPES, threadIds: new Set() }; // 타래는 나눠 불러와도 이어서 찾는다
     instantScanned = 0;
     switchReason = "";
     const col = makeCollector();
@@ -881,7 +886,7 @@
     });
 
     // 조건
-    $$("input[data-type], #from, #to, #include, #exclude, #keepLikes, #keepIds, #keepSelfLiked, #keepPhoto, #keepVideo").forEach((el) =>
+    $$("input[data-type], #from, #to, #include, #exclude, #keepLikes, #keepIds, #keepThreads, #keepSelfLiked, #keepPhoto, #keepVideo").forEach((el) =>
       el.addEventListener("input", () => {
         disarm();
         refresh();
