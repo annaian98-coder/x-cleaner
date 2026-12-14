@@ -40,6 +40,12 @@
     return null;
   }
 
+  // 화면과 초기 데이터에서 못 찾았을 때 X 계정 설정 요청으로 받아 둔 값
+  let fetchedMe = null;
+  XC.setFetchedMe = (m) => {
+    fetchedMe = m;
+  };
+
   XC.myInfo = function () {
     const a = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
     const h = a && (a.getAttribute("href") || "").replace(/^\//, "").split("/")[0].toLowerCase();
@@ -48,7 +54,8 @@
       return { handle: h, avatar: (img && img.src) || "" };
     }
     const s = meFromState();
-    return s ? { handle: s.handle, avatar: s.avatar } : null;
+    if (s) return { handle: s.handle, avatar: s.avatar };
+    return fetchedMe;
   };
 
   XC.myHandle = function () {
