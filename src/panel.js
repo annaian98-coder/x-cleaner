@@ -399,9 +399,20 @@
     $(".body").scrollTop = 0;
   }
 
+  let meAsked = false;
   function renderHome() {
     const me = XC.myInfo();
     const h = me && me.handle;
+    if (!h && !meAsked) {
+      // 화면 구조가 달라 못 찾았으면 계정 설정 요청으로 한 번 더 찾아본다.
+      meAsked = true;
+      XC.api.fetchMe().then((m) => {
+        if (!m) return;
+        XC.setFetchedMe(m);
+        renderHome();
+        refresh();
+      });
+    }
     $("#acctHandle").textContent = h ? "@" + h : "로그인한 계정을 찾지 못했습니다";
     $("#acctSub").textContent = h ? "이 계정의 글을 정리합니다" : "x.com에 로그인한 뒤 페이지를 새로고침하세요";
     if (me && me.avatar) {

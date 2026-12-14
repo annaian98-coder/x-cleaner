@@ -40,6 +40,12 @@
     return null;
   }
 
+  // 화면과 초기 데이터에서 못 찾았을 때 X 계정 설정 요청으로 받아 둔 값
+  let fetchedMe = null;
+  XC.setFetchedMe = (m) => {
+    fetchedMe = m;
+  };
+
   XC.myInfo = function () {
     const a = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
     const h = a && (a.getAttribute("href") || "").replace(/^\//, "").split("/")[0].toLowerCase();
@@ -48,7 +54,15 @@
       return { handle: h, avatar: (img && img.src) || "" };
     }
     const s = meFromState();
-    return s ? { handle: s.handle, avatar: s.avatar } : null;
+    if (s) return { handle: s.handle, avatar: s.avatar };
+    // 왼쪽 아래 계정 전환 버튼에 "@아이디"가 적혀 있다.
+    const sw = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
+    const m = sw && (sw.innerText || sw.textContent || "").match(/@([A-Za-z0-9_]{1,30})/);
+    if (m) {
+      const img = sw.querySelector("img");
+      return { handle: m[1].toLowerCase(), avatar: (img && img.src) || "" };
+    }
+    return fetchedMe;
   };
 
   XC.myHandle = function () {

@@ -398,6 +398,23 @@
 
   XC.api = {
     canList: (kind) => !!pickOp(kind),
+    // 화면에서 내 아이디를 못 찾을 때: X 웹이 쓰는 계정 설정 요청으로 로그인한 아이디를 받는다.
+    async fetchMe() {
+      const token = csrf();
+      if (!token) return null;
+      try {
+        const res = await fetch(`${location.origin}/i/api/1.1/account/settings.json`, {
+          credentials: "include",
+          headers: headers(token),
+        });
+        if (!res.ok) return null;
+        const j = await res.json();
+        const sn = j && j.screen_name;
+        return sn ? { handle: String(sn).toLowerCase(), avatar: "" } : null;
+      } catch (e) {
+        return null;
+      }
+    },
     // X가 보낸 요청 기록을 다시 받아 온다(확장이 켜지기 전 요청이 있었을 때).
     async refreshCaptured() {
       askHook();
