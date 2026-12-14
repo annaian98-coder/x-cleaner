@@ -55,6 +55,13 @@
     }
     const s = meFromState();
     if (s) return { handle: s.handle, avatar: s.avatar };
+    // 왼쪽 아래 계정 전환 버튼에 "@아이디"가 적혀 있다.
+    const sw = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
+    const m = sw && (sw.innerText || sw.textContent || "").match(/@([A-Za-z0-9_]{1,30})/);
+    if (m) {
+      const img = sw.querySelector("img");
+      return { handle: m[1].toLowerCase(), avatar: (img && img.src) || "" };
+    }
     return fetchedMe;
   };
 
