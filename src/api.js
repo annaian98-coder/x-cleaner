@@ -427,19 +427,26 @@
 
   XC.api = {
     canList: (kind) => !!pickOp(kind),
-    // 화면에서 내 아이디를 못 찾을 때: X 웹이 쓰는 계정 설정 요청으로 로그인한 아이디를 받는다.
+    // 내 프로필 페이지에서 아이디와 프로필 사진을 읽는다.
+    // 로그인 쿠키(twid)의 계정 번호로 x.com/i/user/번호 를 받으면 내 프로필 페이지가 온다.
+    // 탭을 옮기지 않고 뒤에서 받아 읽는다. 화면 구조와 상관없이 같은 결과가 나온다.
     async fetchMe() {
-      const token = csrf();
-      if (!token) return null;
+      const uid = myUserId();
+      if (!uid) return null;
       try {
-        const res = await fetch(`${location.origin}/i/api/1.1/account/settings.json`, {
-          credentials: "include",
-          headers: headers(token),
-        });
+        const res = await fetch(`${location.origin}/i/user/${uid}`, { credentials: "include" });
         if (!res.ok) return null;
-        const j = await res.json();
-        const sn = j && j.screen_name;
-        return sn ? { handle: String(sn).toLowerCase(), avatar: "" } : null;
+        const t = await res.text();
+        // 계정 번호 바로 근처에 있는 아이디와 사진만 믿는다(다른 사람 정보와 섞이지 않게).
+        let at = t.indexOf(`"rest_id":"${uid}"`);
+        if (at < 0) at = t.indexOf(`"${uid}":{`);
+        if (at < 0) at = t.indexOf(`"id_str":"${uid}"`);
+        if (at < 0) return null;
+        const near = t.slice(Math.max(0, at - 4000), at + 4000);
+        const sn = near.match(/"screen_name":"([A-Za-z0-9_]{1,30})"/);
+        if (!sn) return null;
+        const img = near.match(/"(?:profile_image_url_https|image_url)":"(https:[^"]+profile_images[^"]+)"/);
+        return { handle: sn[1].toLowerCase(), avatar: img ? img[1].replace(/\\\//g, "/") : "", id: uid };
       } catch (e) {
         return null;
       }

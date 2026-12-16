@@ -70,6 +70,12 @@
   const withAvatar = (handle) => ({ handle, avatar: findAvatar(handle) });
 
   XC.myInfo = function () {
+    // 내 프로필 페이지에서 읽어 둔 값이 있고 지금 로그인한 계정과 같으면 그것을 먼저 쓴다.
+    if (fetchedMe && fetchedMe.id) {
+      const c = document.cookie.match(/(?:^|;\s*)twid=([^;]+)/);
+      const id = c && (decodeURIComponent(decodeURIComponent(c[1])).match(/(\d+)/) || [])[1];
+      if (id === fetchedMe.id) return { handle: fetchedMe.handle, avatar: fetchedMe.avatar || findAvatar(fetchedMe.handle) };
+    }
     const a = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
     const h = a && (a.getAttribute("href") || "").replace(/^\//, "").split("/")[0].toLowerCase();
     if (h) return withAvatar(h);

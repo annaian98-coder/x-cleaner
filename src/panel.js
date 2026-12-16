@@ -430,8 +430,8 @@
   function renderHome() {
     const me = XC.myInfo();
     const h = me && me.handle;
-    if (!h && !meAsked) {
-      // 화면 구조가 달라 못 찾았으면 계정 설정 요청으로 한 번 더 찾아본다.
+    if (!meAsked) {
+      // 내 프로필 페이지를 뒤에서 받아 아이디와 사진을 확실하게 읽는다. 받는 동안은 화면에서 찾은 값을 보여 준다.
       meAsked = true;
       XC.api.fetchMe().then((m) => {
         if (!m) return;
