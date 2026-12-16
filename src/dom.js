@@ -55,8 +55,11 @@
     }
     const s = meFromState();
     if (s) return { handle: s.handle, avatar: s.avatar };
-    // 왼쪽 아래 계정 전환 버튼에 "@아이디"가 적혀 있다.
-    const sw = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
+    // 왼쪽 아래 계정 버튼에 "@아이디"가 적혀 있다.
+    // 예전 화면은 data-testid로, 2026년 12월 개편된 화면은 메뉴를 여는 버튼(aria-haspopup="menu")으로 찾는다.
+    const sw =
+      document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]') ||
+      [...document.querySelectorAll('button[aria-haspopup="menu"]')].find((b) => /^[^@]*@[A-Za-z0-9_]{1,30}\s*$/.test((b.innerText || "").trim()));
     const m = sw && (sw.innerText || sw.textContent || "").match(/@([A-Za-z0-9_]{1,30})/);
     if (m) {
       const img = sw.querySelector("img");

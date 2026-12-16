@@ -39,7 +39,7 @@
   // 답글 탭을 열면 X가 UserTweetsAndReplies를 부르므로 그 주소에 필요한 값이 모두 들어 있다.
   const learned = {}; // op -> { id, features, toggles }
   function learnEntry(name) {
-    const m = /\/i\/api\/graphql\/([\w-]+)\/(\w+)\?(.*)$/.exec(name || "");
+    const m = /\/graphql\/([\w-]+)\/(\w+)\?(.*)$/.exec(name || ""); // x.com/i/api/graphql 또는 api.x.com/graphql
     if (!m) return;
     try {
       const p = new URLSearchParams(m[3]);
@@ -179,10 +179,10 @@
   const KIND_OPS = {
     posts: { match: [/^UserOriginalsTimeline$/, /^UserTweets$/, /^User(Posts|Tweets|Originals)Timeline$/], fallback: "UserTweets" },
     replies: { match: [/^UserRepliesTimeline$/, /^UserTweetsAndReplies$/, /^User\w*Replies\w*$/], fallback: "UserTweetsAndReplies" },
-    likes: { match: [/^Likes$/, /^User\w*Likes\w*$/, /^Likes\w*$/], fallback: "Likes" },
-    reposts: { match: [/^User\w*Reposts?\w*$/, /Reposts?Timeline/], fallback: null },
-    photos: { match: [/^UserPhotoTimeline$/, /^User\w*Photos?\w*$/], fallback: null },
-    videos: { match: [/^UserVideoTimeline$/, /^User\w*Videos?\w*$/, /^UserMedia$/], fallback: null },
+    likes: { match: [/^Likes$/, /^User\w*Likes\w*$/, /^Likes\w*$/, /^likes\w*$/i], fallback: "Likes" }, // 개편 뒤 이름: likesQuery
+    reposts: { match: [/^User\w*Reposts?\w*$/, /Reposts?Timeline/], fallback: "UserRepostsTimeline" },
+    photos: { match: [/^UserPhotoTimeline$/, /^User\w*Photos?\w*$/], fallback: "UserPhotoTimeline" },
+    videos: { match: [/^UserVideoTimeline$/, /^User\w*Videos?\w*$/, /^UserMedia$/], fallback: "UserVideoTimeline" },
   };
   function pickOp(kind) {
     const k = KIND_OPS[kind];
@@ -243,7 +243,7 @@
       ...new Set(
         performance
           .getEntriesByType("resource")
-          .map((e) => (/\/i\/api\/graphql\/[\w-]+\/(\w+)/.exec(e.name) || [])[1])
+          .map((e) => (/\/graphql\/[\w-]+\/(\w+)/.exec(e.name) || [])[1])
           .filter(Boolean)
       ),
     ];
@@ -276,7 +276,9 @@
         }
       }
       Object.assign(features, extraFeatures[op] || {});
-      const qs = new URLSearchParams({ variables: JSON.stringify(variables), features: JSON.stringify(features) });
+      // 개편된 X는 설정값 없이 변수만 보낸다. 설정값이 없으면 빼고 보낸다.
+      const qs = new URLSearchParams({ variables: JSON.stringify(variables) });
+      if (Object.keys(features).length) qs.set("features", JSON.stringify(features));
       if (toggles) qs.set("fieldToggles", JSON.stringify(toggles));
       // X가 같은 목록을 부를 때 쓴 헤더(서명 포함)를 그대로 붙인다.
       const h = { ...headers(token), ...(captured[op] || {}), "x-csrf-token": token };
@@ -348,42 +350,64 @@
     for (const k in o) walk(o[k], out);
   }
 
+  // 2026년 12월 개편 뒤 X 응답은 글 정보가 legacy 밖으로 나뉘었다.
+  // 본문·시각은 details, 마음 수는 counts, 내가 누른 마음은 perspective, 답글 대상은 reply_to_results,
+  // 재게시 원글은 legacy.retweeted_status_results, 미디어는 media_entities2에 있다. 예전 모양도 함께 읽는다.
+  function mediaOfTweet(r) {
+    const m = XC.mediaOf(r && r.legacy) || { photo: false, video: false };
+    for (const x of (r && r.media_entities2) || []) {
+      const t = x.type || x.media_type || "";
+      if (t === "photo") m.photo = true;
+      else if (t === "video" || t === "animated_gif" || (x.ext_playlists && x.ext_playlists.length)) m.video = true;
+    }
+    return m;
+  }
+  const rtResultOf = (l) => l && (l.retweeted_status_result || l.retweeted_status_results);
+
   function toItem(r, kind, me) {
-    const l = r && r.legacy;
-    if (!l) return null;
-    const id = r.rest_id || l.id_str;
+    const l = (r && r.legacy) || null;
+    const det = (r && r.details) || {};
+    if (!l && !r.details) return null;
+    const L = l || {};
+    const id = r.rest_id || L.id_str;
     if (!id) return null;
     const note = r.note_tweet && r.note_tweet.note_tweet_results && r.note_tweet.note_tweet_results.result;
-    const text = (note && note.text) || l.full_text || l.text || "";
-    const d = l.created_at ? new Date(l.created_at) : XC.idToDate(id);
+    const text = (note && note.text) || det.full_text || L.full_text || L.text || "";
+    const d = det.created_at_ms ? new Date(Number(det.created_at_ms)) : L.created_at ? new Date(L.created_at) : XC.idToDate(id);
     const date = d && !isNaN(d) ? d.toISOString() : null;
-    const media = XC.mediaOf(l);
+    const media = mediaOfTweet(r);
     if (kind === "likes") return { id, type: "like", date, text, likes: null, media, src: "api" };
-    if (kind === "reposts" && !l.retweeted_status_result) return { id, type: "retweet", rtSource: true, date, text, likes: null, media, src: "api" };
+    if (kind === "reposts" && !rtResultOf(L)) return { id, type: "retweet", rtSource: true, date, text, likes: null, media, src: "api" };
     // 답글 탭에 섞여 나오는 남의 글은 뺀다. 화면에 보이는 내 아이디와 먼저 비교하고, 없으면 계정 번호로 비교한다.
     const u = r.core && r.core.user_results && r.core.user_results.result;
     const handle = u && ((u.core && u.core.screen_name) || (u.legacy && u.legacy.screen_name));
     const myHandle = XC.myHandle && XC.myHandle();
     if (handle && myHandle) {
       if (handle.toLowerCase() !== myHandle) return null;
-    } else if (me && l.user_id_str && l.user_id_str !== me) return null;
-    const rt = unwrap(l.retweeted_status_result && l.retweeted_status_result.result);
-    if (l.retweeted_status_result) {
-      const sid = rt && (rt.rest_id || (rt.legacy && rt.legacy.id_str));
+    } else if (me && L.user_id_str && L.user_id_str !== me) return null;
+    const rtr = rtResultOf(L);
+    if (rtr) {
+      const rt = unwrap(rtr.result);
+      const sid = (rt && (rt.rest_id || (rt.legacy && rt.legacy.id_str))) || rtr.rest_id;
       if (!sid) return null;
-      return { id: sid, type: "retweet", rtSource: true, date, text: (rt.legacy && rt.legacy.full_text) || text, likes: null, media: XC.mediaOf(rt.legacy), src: "api" };
+      const rtText = (rt && ((rt.details && rt.details.full_text) || (rt.legacy && rt.legacy.full_text))) || text;
+      return { id: String(sid), type: "retweet", rtSource: true, date, text: rtText, likes: null, media: rt ? mediaOfTweet(rt) : null, src: "api" };
     }
-    const likes = l.favorite_count != null ? Number(l.favorite_count) : null;
+    const cnt = r.counts || {};
+    const fav = cnt.favorite_count != null ? cnt.favorite_count : L.favorite_count;
+    const likes = fav != null ? Number(fav) : null;
+    const replyTo = L.in_reply_to_status_id_str || (r.reply_to_results && r.reply_to_results.rest_id) || null;
+    const persp = r.perspective || {};
     return {
       id,
-      type: l.in_reply_to_status_id_str ? "reply" : "tweet",
+      type: replyTo ? "reply" : "tweet",
       date,
       text,
       likes,
-      selfLiked: !!l.favorited,
+      selfLiked: !!(persp.favorited != null ? persp.favorited : L.favorited),
       media,
-      conv: l.conversation_id_str || null, // 대화(타래)의 첫 글 ID
-      replyTo: l.in_reply_to_status_id_str || null,
+      conv: L.conversation_id_str || null, // 대화(타래)의 첫 글 ID
+      replyTo: replyTo ? String(replyTo) : null,
       src: "api",
     };
   }
@@ -446,9 +470,18 @@
       return new Set(ids.map(String));
     },
     async timelinePage(kind, cursor) {
-      if (!KIND_OPS[kind] || !KIND_OPS[kind].match.some((re) => Object.keys(captured).some((o) => re.test(o)))) {
+      const seenKind = () => KIND_OPS[kind] && KIND_OPS[kind].match.some((re) => Object.keys(captured).some((o) => re.test(o)));
+      if (!seenKind()) {
         askHook(); // X가 보낸 목록 요청 기록을 다시 받아 온다
         await new Promise((r) => setTimeout(r, 400));
+      }
+      if (!seenKind() && KIND_OPS[kind]) {
+        // 개편된 X는 첫 목록을 페이지에 담아 보내서 요청이 없다. 한 번 내려서 X가 다음 목록을 요청하게 한다.
+        const y = window.scrollY;
+        window.scrollTo(0, document.documentElement.scrollHeight);
+        const end = Date.now() + 6000;
+        while (Date.now() < end && !seenKind()) await new Promise((r) => setTimeout(r, 300));
+        window.scrollTo(0, y);
       }
       const op = pickOp(kind);
       if (!op) throw new EndpointError("이 탭은 요청으로 불러올 수 없습니다");

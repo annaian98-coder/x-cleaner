@@ -5,7 +5,8 @@
   window.__xcHook = true;
 
   // 이름이 바뀌어도 알 수 있게 모든 graphql 요청을 기록한다.
-  const RE = /\/i\/api\/graphql\/[\w-]+\/(\w+)/;
+  // 예전 X는 x.com/i/api/graphql/ID/이름, 2026년 12월 개편 뒤에는 api.x.com/graphql/ID/이름으로 보낸다.
+  const RE = /\/graphql\/[\w-]+\/(\w+)/;
 
   // 확장 본체는 페이지가 다 그려진 뒤에 켜지므로, 그 전에 본 요청은 보관해 뒀다가 물어보면 다시 알려 준다.
   const store = {};
