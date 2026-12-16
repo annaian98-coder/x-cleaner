@@ -218,7 +218,7 @@
 
       <div class="screen" id="scrHome">
         <div class="account" id="account">
-          <img id="avatar" alt="" hidden>
+          <img id="avatar" alt="" referrerpolicy="no-referrer" hidden>
           <div class="who"><b id="acctHandle">로그인한 계정을 찾는 중</b><span id="acctSub">x.com에 로그인한 계정으로 정리합니다</span></div>
         </div>
         <div class="banner" id="resume" hidden>
@@ -426,6 +426,7 @@
   }
 
   let meAsked = false;
+  let avatarTries = 0;
   function renderHome() {
     const me = XC.myInfo();
     const h = me && me.handle;
@@ -441,9 +442,21 @@
     }
     $("#acctHandle").textContent = h ? "@" + h : "로그인한 계정을 찾지 못했습니다";
     $("#acctSub").textContent = h ? "이 계정의 글을 정리합니다" : "x.com에 로그인한 뒤 페이지를 새로고침하세요";
+    const av = $("#avatar");
     if (me && me.avatar) {
-      $("#avatar").src = me.avatar;
-      $("#avatar").hidden = false;
+      av.onerror = () => (av.hidden = true);
+      if (av.getAttribute("src") !== me.avatar) av.src = me.avatar;
+      av.hidden = false;
+      avatarTries = 0;
+    } else {
+      av.hidden = true; // 다른 계정 사진이 남지 않게 한다
+      // X 화면이 늦게 그려져 사진이 아직 없을 수 있다. 잠깐 뒤 몇 번 더 찾아본다.
+      if (avatarTries < 10) {
+        avatarTries++;
+        setTimeout(() => {
+          if (screen === "home") renderHome();
+        }, 1000);
+      }
     }
     showResumeBanner();
   }

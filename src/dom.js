@@ -46,26 +46,43 @@
     fetchedMe = m;
   };
 
+  // 프로필 사진은 아이디를 찾은 곳과 따로 찾는다. X 화면(예전·개편)마다 사진이 있는 자리가 달라서
+  // 한 곳에서만 찾으면 계정이나 화면에 따라 사진이 빠진다.
+  const avatarCache = {}; // 아이디 -> 사진 주소
+  XC.rememberAvatar = (handle, url) => {
+    if (handle && url) avatarCache[handle.toLowerCase()] = url;
+  };
+  function findAvatar(handle) {
+    const h = handle.toLowerCase();
+    const ok = (img) => img && (img.currentSrc || img.src) && /^https:/.test(img.currentSrc || img.src);
+    // 개편된 화면: 사진의 대체 글이 "@아이디"
+    const byAlt = [...document.querySelectorAll('img[alt^="@"]')].find((i) => i.alt.slice(1).toLowerCase() === h && ok(i));
+    if (byAlt) return byAlt.currentSrc || byAlt.src;
+    // 예전 화면: 계정 전환 버튼, 아이디가 붙은 사진 틀
+    for (const sel of ['[data-testid="SideNav_AccountSwitcher_Button"] img', `[data-testid="UserAvatar-Container-${handle}"] img`]) {
+      const img = [...document.querySelectorAll(sel)].find(ok);
+      if (img) return img.currentSrc || img.src;
+    }
+    const s = meFromState();
+    if (s && s.handle === h && s.avatar) return s.avatar;
+    return avatarCache[h] || "";
+  }
+  const withAvatar = (handle) => ({ handle, avatar: findAvatar(handle) });
+
   XC.myInfo = function () {
     const a = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
     const h = a && (a.getAttribute("href") || "").replace(/^\//, "").split("/")[0].toLowerCase();
-    if (h) {
-      const img = a.querySelector("img");
-      return { handle: h, avatar: (img && img.src) || "" };
-    }
+    if (h) return withAvatar(h);
     const s = meFromState();
-    if (s) return { handle: s.handle, avatar: s.avatar };
+    if (s) return withAvatar(s.handle);
     // 왼쪽 아래 계정 버튼에 "@아이디"가 적혀 있다.
     // 예전 화면은 data-testid로, 2026년 12월 개편된 화면은 메뉴를 여는 버튼(aria-haspopup="menu")으로 찾는다.
     const sw =
       document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]') ||
       [...document.querySelectorAll('button[aria-haspopup="menu"]')].find((b) => /^[^@]*@[A-Za-z0-9_]{1,30}\s*$/.test((b.innerText || "").trim()));
     const m = sw && (sw.innerText || sw.textContent || "").match(/@([A-Za-z0-9_]{1,30})/);
-    if (m) {
-      const img = sw.querySelector("img");
-      return { handle: m[1].toLowerCase(), avatar: (img && img.src) || "" };
-    }
-    return fetchedMe;
+    if (m) return withAvatar(m[1].toLowerCase());
+    return fetchedMe ? withAvatar(fetchedMe.handle) : null;
   };
 
   XC.myHandle = function () {

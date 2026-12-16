@@ -382,6 +382,11 @@
     const u = r.core && r.core.user_results && r.core.user_results.result;
     const handle = u && ((u.core && u.core.screen_name) || (u.legacy && u.legacy.screen_name));
     const myHandle = XC.myHandle && XC.myHandle();
+    if (handle && myHandle && handle.toLowerCase() === myHandle && XC.rememberAvatar) {
+      // 목록에 실린 내 프로필 사진을 기억해 둔다(화면에서 못 찾을 때 쓴다).
+      const av = (u.avatar && u.avatar.image_url) || (u.legacy && u.legacy.profile_image_url_https);
+      if (av) XC.rememberAvatar(myHandle, av);
+    }
     if (handle && myHandle) {
       if (handle.toLowerCase() !== myHandle) return null;
     } else if (me && L.user_id_str && L.user_id_str !== me) return null;
