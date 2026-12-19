@@ -693,7 +693,10 @@
   const modeLabel = (col) => (col.mode === "api" ? "요청" : switchReason ? `스크롤, 요청 실패: ${switchReason}` : "스크롤");
 
   function makeCollector() {
-    return XC.makeCollector(XC.pageKind(), {
+    const k = XC.pageKind();
+    // 트윗+답글: 답글 탭(지금 화면)에 이어 게시물 탭 목록도 요청으로 읽는다. 예전 X는 답글 탭에 둘 다 나와 겹치는 건 뺀다.
+    const kinds = curTarget() === "posts" && k === "replies" ? ["replies", "posts"] : [k];
+    return XC.chainCollectors(kinds, {
       onStatus: (t) => t && setMsg(t, "warn"),
       onSwitch: (e) => {
         console.warn("[트위터 청소기] 요청으로 불러오기 실패, 스크롤로 전환:", e);

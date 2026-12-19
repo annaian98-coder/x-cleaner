@@ -46,7 +46,9 @@
   }
 
   // hooks.onStatus(text): 요청 제한 대기 안내, hooks.onSwitch(err): 스크롤로 바꿀 때
-  XC.makeCollector = function (kind, hooks = {}) {
+  // opts.noScroll: 지금 화면과 다른 탭을 요청으로만 읽을 때. 요청이 막히면 스크롤하지 않고 끝낸다.
+  XC.makeCollector = function (kind, hooks = {}, opts = {}) {
+    if (opts.noScroll && !XC.api.canList(kind)) return { mode: "api", next: async () => null };
     let src = XC.api.canList(kind) ? apiSource(kind) : scrollSource();
     let rechecked = src.mode === "api";
     const all = new Set();
@@ -78,6 +80,7 @@
               if (shouldStop()) return null;
               continue;
             }
+            if (src.mode === "api" && opts.noScroll) throw e;
             if (src.mode === "api") {
               hooks.onSwitch && hooks.onSwitch(e);
               src = scrollSource();
@@ -85,6 +88,39 @@
             }
             throw e;
           }
+        }
+      },
+    };
+  };
+
+  // 여러 탭을 차례로 읽는다. 개편된 X는 답글 탭(UserRepliesTimeline)에 답글만, 게시물 탭(UserOriginalsTimeline)에
+  // 원글만 주므로 "트윗+답글"은 둘 다 읽어야 한다. 첫 탭은 지금 화면, 나머지는 요청으로만 읽는다.
+  XC.chainCollectors = function (kinds, hooks = {}) {
+    const seen = new Set();
+    let i = 0;
+    let cur = XC.makeCollector(kinds[0], hooks);
+    return {
+      get mode() {
+        return cur.mode;
+      },
+      async next(shouldStop) {
+        for (;;) {
+          let batch;
+          try {
+            batch = await cur.next(shouldStop);
+          } catch (e) {
+            if (i === 0) throw e;
+            console.warn("[트위터 청소기] 다른 탭 불러오기 실패:", e);
+            hooks.onStatus && hooks.onStatus(`${{ posts: "게시물", replies: "답글" }[kinds[i]] || kinds[i]} 탭 목록을 불러오지 못했습니다: ${e.message}`);
+            batch = null;
+          }
+          if (batch) {
+            const fresh = batch.filter((it) => !seen.has(XC.itemKey(it)));
+            fresh.forEach((it) => seen.add(XC.itemKey(it)));
+            return fresh;
+          }
+          if (shouldStop() || ++i >= kinds.length) return null;
+          cur = XC.makeCollector(kinds[i], hooks, { noScroll: true });
         }
       },
     };

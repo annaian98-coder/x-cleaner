@@ -487,7 +487,7 @@
         askHook(); // X가 보낸 목록 요청 기록을 다시 받아 온다
         await new Promise((r) => setTimeout(r, 400));
       }
-      if (!seenKind() && KIND_OPS[kind]) {
+      if (!seenKind() && KIND_OPS[kind] && XC.pageKind && XC.pageKind() === kind) {
         // 개편된 X는 첫 목록을 페이지에 담아 보내서 요청이 없다. 한 번 내려서 X가 다음 목록을 요청하게 한다.
         const y = window.scrollY;
         window.scrollTo(0, document.documentElement.scrollHeight);
