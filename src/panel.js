@@ -696,8 +696,14 @@
     const k = XC.pageKind();
     // 트윗+답글: 답글 탭(지금 화면)에 이어 게시물 탭 목록도 요청으로 읽는다. 예전 X는 답글 탭에 둘 다 나와 겹치는 건 뺀다.
     const kinds = curTarget() === "posts" && k === "replies" ? ["replies", "posts"] : [k];
+    if (kinds.length > 1) log("답글 탭과 게시물 탭 목록을 번갈아 불러옵니다.");
     return XC.chainCollectors(kinds, {
       onStatus: (t) => t && setMsg(t, "warn"),
+      onFail: (k, e) => {
+        const name = { posts: "게시물", replies: "답글" }[k] || k;
+        log(`${name} 탭 목록을 불러오지 못했습니다(${e.message}). 그 탭 글은 이번에 지우지 못합니다.`);
+        setMsg(`${name} 탭 목록을 불러오지 못했습니다: ${e.message}`, "warn");
+      },
       onSwitch: (e) => {
         console.warn("[트위터 청소기] 요청으로 불러오기 실패, 스크롤로 전환:", e);
         switchReason = e.message;
