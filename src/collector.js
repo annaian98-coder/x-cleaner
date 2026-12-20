@@ -46,7 +46,9 @@
   }
 
   // hooks.onStatus(text): 요청 제한 대기 안내, hooks.onSwitch(err): 스크롤로 바꿀 때
-  XC.makeCollector = function (kind, hooks = {}) {
+  // opts.noScroll: 지금 화면과 다른 탭을 요청으로만 읽을 때. 요청이 막히면 스크롤하지 않고 끝낸다.
+  XC.makeCollector = function (kind, hooks = {}, opts = {}) {
+    if (opts.noScroll && !XC.api.canList(kind)) return { mode: "api", next: async () => null };
     let src = XC.api.canList(kind) ? apiSource(kind) : scrollSource();
     let rechecked = src.mode === "api";
     const all = new Set();
@@ -78,6 +80,7 @@
               if (shouldStop()) return null;
               continue;
             }
+            if (src.mode === "api" && opts.noScroll) throw e;
             if (src.mode === "api") {
               hooks.onSwitch && hooks.onSwitch(e);
               src = scrollSource();
@@ -86,6 +89,46 @@
             throw e;
           }
         }
+      },
+    };
+  };
+
+  // 여러 탭을 번갈아 읽는다. 개편된 X는 답글 탭(UserRepliesTimeline)에 답글만, 게시물 탭(UserOriginalsTimeline)에
+  // 원글만 주므로 "트윗+답글"은 둘 다 읽어야 한다. 한 탭을 다 읽고 넘어가면 글이 많을 때 한참 답글만 지워지므로
+  // 한 쪽씩 번갈아 가져온다. 첫 탭은 지금 화면, 나머지는 요청으로만 읽는다.
+  // hooks.onFail(kind, err): 첫 탭이 아닌 탭을 못 읽었을 때
+  XC.chainCollectors = function (kinds, hooks = {}) {
+    const seen = new Set();
+    const live = kinds.map((k, i) => ({ kind: k, first: i === 0, col: XC.makeCollector(k, hooks, i === 0 ? {} : { noScroll: true }) }));
+    let turn = 0;
+    let last = live[0];
+    return {
+      get mode() {
+        return live[0] && live[0].first ? live[0].col.mode : last.col.mode;
+      },
+      async next(shouldStop) {
+        while (live.length && !shouldStop()) {
+          const src = live[turn % live.length];
+          last = src;
+          let batch;
+          try {
+            batch = await src.col.next(shouldStop);
+          } catch (e) {
+            if (src.first) throw e;
+            console.warn("[트위터 청소기] 다른 탭 불러오기 실패:", e);
+            if (hooks.onFail) hooks.onFail(src.kind, e);
+            batch = null;
+          }
+          if (!batch) {
+            live.splice(live.indexOf(src), 1); // 다 읽은 탭은 빼고 남은 탭을 이어 읽는다
+            continue;
+          }
+          turn++;
+          const fresh = batch.filter((it) => !seen.has(XC.itemKey(it)));
+          fresh.forEach((it) => seen.add(XC.itemKey(it)));
+          return fresh;
+        }
+        return null;
       },
     };
   };

@@ -425,6 +425,35 @@
     return { items, cursor: out.cursor, found: out.tweets.length, types: [...out.types] };
   };
 
+  const pageOp = {}; // 탭 -> 첫 페이지를 받은 요청 이름
+  async function loadPage(kind, op, cursor) {
+    let variables;
+    if (capturedUrl[op]) {
+      // X가 보낸 변수를 그대로 쓰고 다음 페이지 표시만 바꾼다.
+      try {
+        variables = JSON.parse(new URL(capturedUrl[op]).searchParams.get("variables") || "{}");
+      } catch (e) {
+        variables = {};
+      }
+      delete variables.cursor;
+    }
+    if (!variables || !Object.keys(variables).length) {
+      if (!cachedUserId) cachedUserId = myUserId() || (await userIdFromHandle());
+      if (!cachedUserId) throw new EndpointError("내 계정 번호를 찾지 못했습니다");
+      const extra = {
+        UserTweets: { withQuickPromoteEligibilityTweetFields: false },
+        UserTweetsAndReplies: { withCommunity: true },
+        Likes: { withClientEventToken: false, withBirdwatchNotes: false },
+      }[op];
+      variables = { userId: cachedUserId, count: 20, includePromotedContent: false, withVoice: true, withV2Timeline: true, ...extra };
+    }
+    if (cursor) variables.cursor = cursor;
+    const me = variables.userId || myUserId();
+    const json = await gqlGet(op, variables);
+    const page = XC.parseTimeline(json, kind, me);
+    return { json, page };
+  }
+
   XC.api = {
     canList: (kind) => !!pickOp(kind),
     // 내 프로필 페이지에서 아이디와 프로필 사진을 읽는다.
@@ -487,7 +516,7 @@
         askHook(); // X가 보낸 목록 요청 기록을 다시 받아 온다
         await new Promise((r) => setTimeout(r, 400));
       }
-      if (!seenKind() && KIND_OPS[kind]) {
+      if (!seenKind() && KIND_OPS[kind] && XC.pageKind && XC.pageKind() === kind) {
         // 개편된 X는 첫 목록을 페이지에 담아 보내서 요청이 없다. 한 번 내려서 X가 다음 목록을 요청하게 한다.
         const y = window.scrollY;
         window.scrollTo(0, document.documentElement.scrollHeight);
@@ -495,33 +524,21 @@
         while (Date.now() < end && !seenKind()) await new Promise((r) => setTimeout(r, 300));
         window.scrollTo(0, y);
       }
-      const op = pickOp(kind);
+      // 다음 페이지는 첫 페이지를 받은 요청 이름으로 이어 받는다(다른 이름의 표시는 안 맞는다).
+      let op = (cursor && pageOp[kind]) || pickOp(kind);
       if (!op) throw new EndpointError("이 탭은 요청으로 불러올 수 없습니다");
       await XC.discoverQueryIds();
-      let variables;
-      if (capturedUrl[op]) {
-        // X가 보낸 변수를 그대로 쓰고 다음 페이지 표시만 바꾼다.
-        try {
-          variables = JSON.parse(new URL(capturedUrl[op]).searchParams.get("variables") || "{}");
-        } catch (e) {
-          variables = {};
+      let { json, page } = await loadPage(kind, op, cursor);
+      const fb = KIND_OPS[kind] && KIND_OPS[kind].fallback;
+      if (!cursor && !page.items.length && fb && op !== fb && queryIds[fb]) {
+        // 개편 X의 UserOriginalsTimeline은 계정에 따라 글 없이 빈 목록만 준다(2026-12-19 확인). 예전 이름으로 다시 받는다.
+        const again = await loadPage(kind, fb, null).catch(() => null);
+        if (again && again.page.items.length) {
+          op = fb;
+          ({ json, page } = again);
         }
-        delete variables.cursor;
       }
-      if (!variables || !Object.keys(variables).length) {
-        if (!cachedUserId) cachedUserId = myUserId() || (await userIdFromHandle());
-        if (!cachedUserId) throw new EndpointError("내 계정 번호를 찾지 못했습니다");
-        const extra = {
-          UserTweets: { withQuickPromoteEligibilityTweetFields: false },
-          UserTweetsAndReplies: { withCommunity: true },
-          Likes: { withClientEventToken: false, withBirdwatchNotes: false },
-        }[op];
-        variables = { userId: cachedUserId, count: 20, includePromotedContent: false, withVoice: true, withV2Timeline: true, ...extra };
-      }
-      if (cursor) variables.cursor = cursor;
-      const me = variables.userId || myUserId();
-      const json = await gqlGet(op, variables);
-      const page = XC.parseTimeline(json, kind, me);
+      if (!cursor) pageOp[kind] = op;
       if (!cursor && !page.items.length) {
         // 첫 페이지부터 글을 못 꺼냈으면 응답 모양이 바뀐 것이다. 끝났다고 보지 않고 스크롤로 넘긴다.
         const keys = json && json.data ? Object.keys(json.data).join(",") : "없음";
