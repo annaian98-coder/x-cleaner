@@ -539,6 +539,11 @@
         }
       }
       if (!cursor) pageOp[kind] = op;
+      // 글이 하나도 없는 탭(예: 답글을 단 적이 없는 계정)은 X가 계정 정보와 페이지 표시만 준다. 빈 목록으로 끝낸다.
+      const EMPTY_TYPES = /^(User|TimelineUser|TimelineTimelineCursor|TimelineTimelineModule)$/;
+      if (!cursor && !page.items.length && !page.found && page.types.every((t) => EMPTY_TYPES.test(t))) {
+        return { items: [], cursor: null };
+      }
       if (!cursor && !page.items.length) {
         // 첫 페이지부터 글을 못 꺼냈으면 응답 모양이 바뀐 것이다. 끝났다고 보지 않고 스크롤로 넘긴다.
         const keys = json && json.data ? Object.keys(json.data).join(",") : "없음";
