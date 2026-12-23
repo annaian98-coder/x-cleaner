@@ -181,8 +181,6 @@
     replies: { match: [/^UserRepliesTimeline$/, /^UserTweetsAndReplies$/, /^User\w*Replies\w*$/], fallback: "UserTweetsAndReplies" },
     likes: { match: [/^Likes$/, /^User\w*Likes\w*$/, /^Likes\w*$/, /^likes\w*$/i], fallback: "Likes" }, // 개편 뒤 이름: likesQuery
     reposts: { match: [/^User\w*Reposts?\w*$/, /Reposts?Timeline/], fallback: "UserRepostsTimeline" },
-    photos: { match: [/^UserPhotoTimeline$/, /^User\w*Photos?\w*$/], fallback: "UserPhotoTimeline" },
-    videos: { match: [/^UserVideoTimeline$/, /^User\w*Videos?\w*$/, /^UserMedia$/], fallback: "UserVideoTimeline" },
   };
   function pickOp(kind) {
     const k = KIND_OPS[kind];

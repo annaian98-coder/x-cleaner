@@ -21,18 +21,18 @@
   const icon = (name, size = 20) =>
     `<svg width="${size}" height="${size}" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="${P[name]}"/></svg>`;
 
-  const KIND_LABEL = { posts: "트윗+답글", replies: "답글만", reposts: "재게시", photos: "사진", videos: "동영상", likes: "마음" };
+  const KIND_LABEL = { posts: "트윗+답글", tweets: "트윗만", replies: "답글만", reposts: "재게시", likes: "마음" };
   const TARGETS = [
-    ["posts", "트윗+답글", "/with_replies"], // 게시물은 답글까지 내 글 전부라서 답글 탭에서 모은다
+    ["posts", "트윗+답글", "/with_replies"], // 내 글 전부라서 답글 탭에서 시작해 게시물 탭도 함께 읽는다
+    ["tweets", "트윗만", ""], // 프로필 첫 화면(게시물 탭)
     ["replies", "답글만", "/with_replies"],
     ["reposts", "재게시", "/reposts"],
-    ["photos", "사진", "/media?filter=photo"],
-    ["videos", "동영상", "/media"],
     ["likes", "마음", "/i/history/likes"],
   ];
   // 고른 대상 아래에 보일 설명
   const TARGET_HINT = {
-    posts: "내가 쓴 트윗과 답글(멘션)을 모두 지웁니다.",
+    posts: "내가 쓴 트윗과 답글(멘션)을 모두 지웁니다. 게시물 탭에 나오는 재게시도 함께 지워질 수 있습니다.",
+    tweets: "트윗(인용 포함)만 지우고 답글과 재게시는 남깁니다. 타래로 이어 쓴 글은 답글이라 남습니다.",
     replies: "답글(멘션)만 지우고 트윗은 남깁니다.",
   };
 
@@ -55,24 +55,17 @@
   let runKindFixed = "";
   let chosen = null; // 답글 탭에서 고른 대상: "posts"(내 글 전부) 또는 "replies"(답글만)
 
-  // 지금 지울 대상. 게시물과 답글은 둘 다 답글 탭에서 모으므로 누른 버튼으로 나눈다.
+  // 지금 지울 대상. 게시물 탭은 "트윗만", 답글 탭은 누른 버튼에 따라 "트윗+답글" 또는 "답글만"이다.
   function curTarget() {
     const k = XC.pageKind();
+    if (k === "posts") return "tweets";
     if (k === "replies") return chosen === "posts" ? "posts" : "replies";
     return k;
   }
-  // 기본 정리에서 지울 종류: 답글은 답글만, 그 밖은 탭에 나온 것 전부
-  const pageTypes = () => (curTarget() === "replies" ? ["reply"] : XC.TYPES);
+  // 기본 정리에서 지울 종류: 트윗만·답글만은 그 종류만, 그 밖은 탭에 나온 것 전부
+  const ONLY_TYPES = { tweets: ["tweet"], replies: ["reply"] };
+  const pageTypes = () => ONLY_TYPES[curTarget()] || XC.TYPES;
 
-  // 게시물 탭(답글이 안 보임)에 있으면 내 글 전부가 보이는 답글 탭으로 옮긴다.
-  async function ensureAllPostsPage() {
-    if (XC.pageKind() !== "posts") return;
-    const me = XC.myHandle();
-    if (!me) return;
-    chosen = "posts";
-    XC.gotoPath(`/${me}/with_replies`);
-    await new Promise((r) => setTimeout(r, 2500)); // X가 목록을 불러올 때까지 기다린다
-  }
   let lastRunMode = "page";
 
   const items = () => itemsBy[mode];
@@ -125,7 +118,6 @@
   .hint span { display: block; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   label.f { display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 16px; color: var(--muted); }
   input[type="text"], input[type="number"], select, textarea {
     font: inherit; font-size: 14px; color: var(--text); background: var(--bg); border: 1px solid var(--line);
@@ -158,7 +150,10 @@
   .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .actions.one { grid-template-columns: 1fr; }
   .actions button { font-size: 16px; line-height: 24px; padding: 8px 12px; }
-  .target button { padding: 8px 4px; }
+  /* 위 줄 3개(트윗+답글·트윗만·답글만), 아래 줄 2개(재게시·마음) */
+  .target { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+  .target button { padding: 8px 4px; grid-column: span 2; }
+  .target button:nth-child(n + 4) { grid-column: span 3; }
   .target button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
   /* 첫 화면 */
   .account { display: flex; gap: 12px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
@@ -244,7 +239,7 @@
       <div class="screen" id="scrWork" hidden>
         <section id="secTarget">
           <h2>무엇을 지울까요?</h2>
-          <div class="grid3 target" role="group" aria-label="지울 곳">
+          <div class="target" role="group" aria-label="지울 곳">
             ${TARGETS.map(([k, label]) => `<button data-target="${k}" aria-pressed="false">${label}</button>`).join("")}
           </div>
           <p class="hint" id="targetHint" hidden></p>
@@ -713,7 +708,6 @@
   }
 
   async function startInstant() {
-    await ensureAllPostsPage();
     const kind = curTarget();
     if (!kind) return setMsg("위에서 지울 곳을 고르세요.", "warn");
     const filters = { ...readFilters(), types: pageTypes(), threadIds: new Set() }; // 타래는 나눠 불러와도 이어서 찾는다
@@ -743,7 +737,6 @@
       return;
     }
     if (XC.engine.isRunning() || !XC.pageKind()) return;
-    await ensureAllPostsPage();
     collecting = true;
     switchReason = "";
     itemsBy.page = [];
