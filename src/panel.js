@@ -21,20 +21,38 @@
   const icon = (name, size = 20) =>
     `<svg width="${size}" height="${size}" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="${P[name]}"/></svg>`;
 
-  const KIND_LABEL = { posts: "트윗+답글", tweets: "트윗만", replies: "답글만", reposts: "재게시", likes: "마음" };
+  // 지울 종류(토글). 여러 개를 함께 켤 수 있고, 켠 것 중 하나라도 해당하는 글을 지운다.
   const TARGETS = [
-    ["posts", "트윗+답글", "/with_replies"], // 내 글 전부라서 답글 탭에서 시작해 게시물 탭도 함께 읽는다
-    ["tweets", "트윗만", ""], // 프로필 첫 화면(게시물 탭)
-    ["replies", "답글만", "/with_replies"],
-    ["reposts", "재게시", "/reposts"],
-    ["likes", "마음", "/i/history/likes"],
+    ["tweet", "트윗"],
+    ["reply", "답글"],
+    ["retweet", "재게시"],
+    ["like", "마음"],
+    ["photo", "사진"],
+    ["video", "동영상"],
   ];
-  // 고른 대상 아래에 보일 설명
-  const TARGET_HINT = {
-    posts: "내가 쓴 트윗과 답글(멘션)을 모두 지웁니다. 게시물 탭에 나오는 재게시도 함께 지워질 수 있습니다.",
-    tweets: "트윗(인용 포함)만 지우고 답글과 재게시는 남깁니다. 타래로 이어 쓴 글은 답글이라 남습니다.",
-    replies: "답글(멘션)만 지우고 트윗은 남깁니다.",
-  };
+  const TARGET_LABEL = Object.fromEntries(TARGETS);
+  const TAB_LABEL = { posts: "게시물", replies: "답글", reposts: "재게시", photos: "사진", videos: "동영상", likes: "마음" };
+  const TAB_PATH = { posts: "", replies: "/with_replies", reposts: "/reposts", photos: "/media?filter=photo", videos: "/media", likes: "/i/history/likes" };
+  // 켠 종류를 찾으려면 읽어야 할 탭. 한 묶음 안의 탭은 첫 탭 화면에서 번갈아 읽고, 묶음은 차례로 옮겨 가며 읽는다.
+  function tabGroups(sel) {
+    const g = [];
+    if (sel.has("tweet") && sel.has("reply")) g.push(["replies", "posts"]);
+    else if (sel.has("tweet")) g.push(["posts"]);
+    else if (sel.has("reply")) g.push(["replies"]);
+    if (sel.has("retweet")) g.push(["reposts"]);
+    if (sel.has("photo")) g.push(["photos"]);
+    if (sel.has("video")) g.push(["videos"]);
+    if (sel.has("like")) g.push(["likes"]);
+    return g;
+  }
+  // 토글 아래에 보일 설명
+  function targetHint(sel) {
+    const media = ["photo", "video"].filter((k) => sel.has(k)).map((k) => TARGET_LABEL[k]);
+    if (media.length) return `${media.join("·")}이 있는 글은 트윗이든 답글이든 글까지 지웁니다.`;
+    if (sel.has("tweet") && !sel.has("reply")) return "트윗은 인용까지 지우고 답글은 남깁니다. 타래로 이어 쓴 글도 답글이라 남습니다.";
+    if (sel.has("reply") && !sel.has("tweet")) return "답글(멘션)만 지우고 트윗은 남깁니다.";
+    return "";
+  }
 
   // ---------- 상태 ----------
   let host = null;
@@ -43,7 +61,6 @@
   let screen = "home"; // home | work | run
   let mode = "page"; // page(기본 정리) | archive(아카이브 정리)
   const itemsBy = { page: [], archive: [] };
-  let pageKindAtCollect = null; // 미리보기로 모은 목록이 어느 탭 것인지
   let filtered = [];
   let collecting = false;
   let logLines = [];
@@ -53,18 +70,10 @@
   let switchReason = "";
   let instantScanned = 0;
   let runKindFixed = "";
-  let chosen = null; // 답글 탭에서 고른 대상: "posts"(내 글 전부) 또는 "replies"(답글만)
+  let failedTabs = []; // 이번 실행에서 불러오지 못한 탭
 
-  // 지금 지울 대상. 게시물 탭은 "트윗만", 답글 탭은 누른 버튼에 따라 "트윗+답글" 또는 "답글만"이다.
-  function curTarget() {
-    const k = XC.pageKind();
-    if (k === "posts") return "tweets";
-    if (k === "replies") return chosen === "posts" ? "posts" : "replies";
-    return k;
-  }
-  // 기본 정리에서 지울 종류: 트윗만·답글만은 그 종류만, 그 밖은 탭에 나온 것 전부
-  const ONLY_TYPES = { tweets: ["tweet"], replies: ["reply"] };
-  const pageTypes = () => ONLY_TYPES[curTarget()] || XC.TYPES;
+  // 켜져 있는 지울 종류
+  const selected = () => new Set($$("[data-target]").filter((el) => el.checked).map((el) => el.dataset.target));
 
   let lastRunMode = "page";
 
@@ -76,7 +85,7 @@
   * { box-sizing: border-box; }
   .wrap {
     --bg: #FFFFFF; --surface: #F5F5F5; --line: #E3E3E3; --text: #0F1419; --muted: #5B6670;
-    --accent: #1D7FD1; --accent-soft: #E8F2FB; --danger: #D93838; --danger-soft: #FCEBEB; --ok: #1E8A4C; --warn: #B26A00; --amber-soft: #FBF1DF;
+    --accent: #1D7FD1; --accent-soft: #E8F2FB; --danger: #D93838; --danger-soft: #FCEBEB; --ok: #1E8A4C; --warn: #B26A00; --amber-soft: #FBF1DF; --switch-off: #8B959E;
     position: fixed; top: 64px; right: 16px; z-index: 2147483000;
     width: 384px; max-height: calc(100vh - 80px); display: flex; flex-direction: column;
     background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 16px;
@@ -89,7 +98,7 @@
   .wrap.show { opacity: 1; transform: none; }
   .wrap[data-theme="dark"] {
     --bg: #181818; --surface: #1F1F1F; --line: #313131; --text: #E7E9EA; --muted: #9AA3AB;
-    --accent: #3A9BEA; --accent-soft: #1F2A35; --danger: #F0595A; --danger-soft: #352222; --ok: #3DBB72; --warn: #E3A13B; --amber-soft: #33291A;
+    --accent: #3A9BEA; --accent-soft: #1F2A35; --danger: #F0595A; --danger-soft: #352222; --ok: #3DBB72; --warn: #E3A13B; --amber-soft: #33291A; --switch-off: #5B6670;
   }
   @media (prefers-reduced-motion: reduce) {
     .wrap { transform: none; }
@@ -150,11 +159,14 @@
   .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .actions.one { grid-template-columns: 1fr; }
   .actions button { font-size: 16px; line-height: 24px; padding: 8px 12px; }
-  /* 위 줄 3개(트윗+답글·트윗만·답글만), 아래 줄 2개(재게시·마음) */
-  .target { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
-  .target button { padding: 8px 4px; grid-column: span 2; }
-  .target button:nth-child(n + 4) { grid-column: span 3; }
-  .target button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  /* 지울 종류 토글 */
+  .target { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .target label { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-weight: 600; cursor: pointer; }
+  .target label:has(input:disabled) { opacity: .5; cursor: not-allowed; }
+  .switch { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 40px; height: 24px; margin: 0; border-radius: 9999px; background: var(--switch-off); cursor: inherit; transition: background-color 300ms cubic-bezier(0.22,1,0.36,1); }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 9999px; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform 300ms cubic-bezier(0.22,1,0.36,1); }
+  .switch:checked { background: var(--accent); }
+  .switch:checked::after { transform: translateX(16px); }
   /* 첫 화면 */
   .account { display: flex; gap: 12px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
   .account img { width: 40px; height: 40px; border-radius: 9999px; object-fit: cover; flex: none; }
@@ -226,7 +238,7 @@
         </div>
         <button class="menu" id="goPage">
           <span class="ico blue">${icon("broom", 24)}</span>
-          <span class="mt"><b>기본 정리</b><span>지금 보는 탭에서 골라 지웁니다 · <span style="white-space:nowrap">최근 약 3,200개</span></span></span>
+          <span class="mt"><b>기본 정리</b><span>종류를 골라 지웁니다 · <span style="white-space:nowrap">최근 약 3,200개</span></span></span>
           ${icon("right", 16)}
         </button>
         <button class="menu" id="goArchive">
@@ -239,10 +251,11 @@
       <div class="screen" id="scrWork" hidden>
         <section id="secTarget">
           <h2>무엇을 지울까요?</h2>
-          <div class="target" role="group" aria-label="지울 곳">
-            ${TARGETS.map(([k, label]) => `<button data-target="${k}" aria-pressed="false">${label}</button>`).join("")}
+          <div class="target" role="group" aria-label="지울 종류">
+            ${TARGETS.map(([k, label]) => `<label>${label}<input type="checkbox" role="switch" class="switch" data-target="${k}"></label>`).join("")}
           </div>
           <p class="hint" id="targetHint" hidden></p>
+          <p class="hint">켜기만 해서는 지워지지 않습니다. 아래 버튼을 눌러야 시작합니다.</p>
         </section>
 
         <section id="secFile" hidden>
@@ -479,7 +492,8 @@
   // ---------- 조건 ----------
   function readFilters() {
     return {
-      types: mode === "archive" ? XC.TYPES.filter((t) => $(`input[data-type="${t}"]`).checked) : pageTypes(),
+      types: mode === "archive" ? XC.TYPES.filter((t) => $(`input[data-type="${t}"]`).checked) : XC.TYPES,
+      targets: mode === "page" ? selected() : null,
       from: normDate($("#from").value) || "",
       to: normDate($("#to").value) || "",
       include: $("#include").value,
@@ -517,7 +531,7 @@
   }
 
   function updateRelike() {
-    const show = mode === "archive" ? itemsBy.archive.some((it) => it.type === "like") : XC.pageKind() === "likes";
+    const show = mode === "archive" ? itemsBy.archive.some((it) => it.type === "like") : selected().has("like");
     $("#relikeRow").hidden = !show;
     if (!show) $("#relike").checked = false;
   }
@@ -549,16 +563,10 @@
     updateRelike();
     $("#condSum").textContent = condSummary();
 
-    // 지울 곳 표시: 지금 열린 페이지와 연동
-    const kind = curTarget();
-    $$("[data-target]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.target === kind ? "true" : "false"));
-    $("#targetHint").hidden = !TARGET_HINT[kind];
-    $("#targetHint").textContent = TARGET_HINT[kind] || "";
-    // 다른 탭으로 옮기면 미리보기로 모은 목록은 비운다(다른 탭 글이 섞이지 않게).
-    if (mode === "page" && itemsBy.page.length && pageKindAtCollect && kind !== pageKindAtCollect && !collecting) {
-      itemsBy.page = [];
-      pageKindAtCollect = null;
-    }
+    const hint = targetHint(selected());
+    $("#targetHint").hidden = !hint;
+    $("#targetHint").textContent = hint;
+    $$("[data-target]").forEach((el) => (el.disabled = collecting));
 
     // 아카이브 종류 칸
     const all = XC.countByType(itemsBy.archive);
@@ -579,7 +587,8 @@
     let note = XC.TYPES.filter((t) => c[t]).map((t) => `${XC.TYPE_LABEL[t]} ${fmt(c[t])}`).join(" · ");
     if (filtered.stats.noDate) note += `${note ? " / " : ""}날짜를 몰라 뺀 글 ${fmt(filtered.stats.noDate)}개`;
     if (filtered.stats.threadUnknown) note += `${note ? " / " : ""}타래인지 몰라 남긴 답글 ${fmt(filtered.stats.threadUnknown)}개`;
-    if (list.length > filtered.length) note += `${note ? " / " : ""}조건으로 남기는 글 ${fmt(list.length - filtered.length)}개`;
+    const kept = list.length - filtered.length - filtered.stats.offTarget; // 고르지 않은 종류는 빼고 센다
+    if (kept > 0) note += `${note ? " / " : ""}조건으로 남기는 글 ${fmt(kept)}개`;
     $("#previewNote").textContent = note;
     $("#exportCsv").disabled = !filtered.length;
     const box = $("#previewList");
@@ -614,7 +623,7 @@
     const collect = $("#collect");
     const start = $("#start");
     const hasList = items().length > 0;
-    const onPage = !!XC.pageKind();
+    const picked = selected().size > 0;
 
     if (mode === "archive") {
       collect.hidden = true;
@@ -628,10 +637,10 @@
     collect.hidden = false;
     $("#actions").classList.remove("one");
     collect.textContent = collecting ? "모으기 멈추기" : hasList ? "다시 모으기" : "미리보기";
-    collect.disabled = running || (!onPage && !collecting);
-    start.disabled = running || collecting || !!dErr || !onPage || (hasList && !filtered.length);
+    collect.disabled = running || (!picked && !collecting);
+    start.disabled = running || collecting || !!dErr || !picked || (hasList && !filtered.length);
     if (!armed) start.textContent = hasList ? (filtered.length ? `${fmt(filtered.length)}개 지우기` : "지우기") : "바로 지우기";
-    if (!onPage && !collecting) setHint("위에서 지울 곳을 고르세요.");
+    if (!picked && !collecting) setHint("위에서 지울 것을 하나 이상 켜세요.");
     else if (!collecting) setHint("");
   }
 
@@ -687,46 +696,104 @@
 
   const modeLabel = (col) => (col.mode === "api" ? "요청" : switchReason ? `스크롤, 요청 실패: ${switchReason}` : "스크롤");
 
-  function makeCollector() {
-    const k = XC.pageKind();
-    // 트윗+답글: 답글 탭(지금 화면)에 이어 게시물 탭 목록도 요청으로 읽는다. 예전 X는 답글 탭에 둘 다 나와 겹치는 건 뺀다.
-    const kinds = curTarget() === "posts" && k === "replies" ? ["replies", "posts"] : [k];
-    if (kinds.length > 1) log("답글 탭과 게시물 탭 목록을 번갈아 불러옵니다.");
-    return XC.chainCollectors(kinds, {
+  // 내 탭으로 옮기고 X가 목록을 불러올 때까지 기다린다.
+  async function openTab(kind, shouldStop) {
+    if (XC.pageKind() === kind) return;
+    if (kind === "likes") XC.gotoPath(TAB_PATH.likes);
+    else {
+      const me = XC.myHandle();
+      if (!me) throw new XC.AuthError("로그인한 계정을 찾지 못했습니다. 페이지를 새로고침해 보세요.");
+      XC.gotoPath(`/${me}${TAB_PATH[kind]}`);
+    }
+    const end = Date.now() + 2500;
+    while (Date.now() < end && !shouldStop()) await new Promise((r) => setTimeout(r, 100));
+  }
+
+  // 켠 종류에 필요한 탭을 차례로 읽는다. 한 탭을 못 읽어도 나머지는 계속 읽고, 못 읽은 탭은 failedTabs에 남긴다.
+  function makeCollector(sel) {
+    const groups = tabGroups(sel);
+    failedTabs = [];
+    let col = null;
+    let kinds = null;
+    let okTabs = 0;
+    let got = 0; // 지금 묶음에서 가져온 글 수
+    const fail = (k, e) => {
+      failedTabs.push(TAB_LABEL[k]);
+      log(`${TAB_LABEL[k]} 탭 목록을 불러오지 못했습니다(${e.message}). 그 탭 글은 이번에 지우지 못합니다.`);
+      setMsg(`${TAB_LABEL[k]} 탭 목록을 불러오지 못했습니다: ${e.message}`, "warn");
+    };
+    const hooks = {
       onStatus: (t) => t && setMsg(t, "warn"),
-      onFail: (k, e) => {
-        const name = { posts: "게시물", replies: "답글" }[k] || k;
-        log(`${name} 탭 목록을 불러오지 못했습니다(${e.message}). 그 탭 글은 이번에 지우지 못합니다.`);
-        setMsg(`${name} 탭 목록을 불러오지 못했습니다: ${e.message}`, "warn");
-      },
+      onFail: fail,
       onSwitch: (e) => {
         console.warn("[트위터 청소기] 요청으로 불러오기 실패, 스크롤로 전환:", e);
         switchReason = e.message;
         log(`요청으로 불러오기 실패(${e.message}). 스크롤로 바꿉니다. 화면을 건드리지 마세요.`);
       },
-    });
+    };
+    return {
+      get mode() {
+        return col ? col.mode : "api";
+      },
+      async next(shouldStop) {
+        for (;;) {
+          if (shouldStop()) return null;
+          try {
+            if (!col) {
+              kinds = groups.shift();
+              if (!kinds) return null;
+              switchReason = "";
+              got = 0;
+              log(`${kinds.map((k) => TAB_LABEL[k]).join("·")} 탭을 불러옵니다.`);
+              await openTab(kinds[0], shouldStop);
+              if (shouldStop()) return null;
+              window.scrollTo(0, 0);
+              col = XC.chainCollectors(kinds, hooks);
+            }
+            const batch = await col.next(shouldStop);
+            if (batch) {
+              got += batch.length;
+              return XC.tagMedia(batch, kinds[0]);
+            }
+            if (shouldStop()) return null;
+            // 요청이 막혀 스크롤로 바꿨는데 한 개도 못 찾았으면 빈 탭이 아니라 못 읽은 것으로 알린다.
+            if (switchReason && !got) fail(kinds[0], new Error(switchReason));
+            else okTabs++;
+          } catch (e) {
+            // 로그인 문제이거나, 남은 탭도 읽은 탭도 없으면 멈춘다.
+            if (e instanceof XC.AuthError || (!groups.length && !okTabs)) throw e;
+            console.warn("[트위터 청소기] 탭 불러오기 실패:", e);
+            fail(kinds[0], e);
+          }
+          col = null; // 다음 탭으로
+        }
+      },
+    };
   }
 
   async function startInstant() {
-    const kind = curTarget();
-    if (!kind) return setMsg("위에서 지울 곳을 고르세요.", "warn");
-    const filters = { ...readFilters(), types: pageTypes(), threadIds: new Set() }; // 타래는 나눠 불러와도 이어서 찾는다
+    const sel = selected();
+    if (!sel.size) return setMsg("위에서 지울 것을 하나 이상 켜세요.", "warn");
+    const filters = { ...readFilters(), threadIds: new Set() }; // 타래는 나눠 불러와도 이어서 찾는다
+    const queued = new Set(); // 여러 탭에 겹쳐 나오는 글을 두 번 지우지 않게 한다
     instantScanned = 0;
     switchReason = "";
-    const col = makeCollector();
+    const names = TARGETS.filter(([k]) => sel.has(k)).map(([, label]) => label);
+    lastRunMode = "page";
+    runKindFixed = names.length > 3 ? `${names[0]} 외 ${names.length - 1}가지` : names.join("·");
+    enterRun();
+    const col = makeCollector(sel);
     const feed = async (shouldStop) => {
       let batch;
       while ((batch = await col.next(shouldStop))) {
         instantScanned += batch.length;
         setMsg(`살펴본 글 ${fmt(instantScanned)}개 (${modeLabel(col)})`);
-        const matched = XC.filterItems(batch, filters);
-        if (matched.length) return [...matched];
+        const matched = XC.filterItems(batch, filters).filter((it) => !queued.has(XC.itemKey(it)));
+        matched.forEach((it) => queued.add(XC.itemKey(it)));
+        if (matched.length) return matched;
       }
       return null;
     };
-    lastRunMode = "page";
-    runKindFixed = KIND_LABEL[kind] || "";
-    enterRun();
     log("바로 지우기를 시작합니다.");
     await XC.engine.start([], { ...readSettings(), mode: "auto" }, feed);
   }
@@ -736,15 +803,14 @@
       collecting = false;
       return;
     }
-    if (XC.engine.isRunning() || !XC.pageKind()) return;
+    if (XC.engine.isRunning() || !selected().size) return;
     collecting = true;
     switchReason = "";
     itemsBy.page = [];
-    pageKindAtCollect = curTarget();
     disarm();
     setMsg("모으는 중…");
-    updateActions();
-    const col = makeCollector();
+    refresh();
+    const col = makeCollector(selected());
     let failed = null;
     try {
       let batch;
@@ -761,7 +827,10 @@
     collecting = false;
     window.scrollTo(0, 0);
     if (failed) setMsg(`모으다 오류로 멈췄습니다: ${failed.message}\n지금까지 ${fmt(itemsBy.page.length)}개를 모았습니다.`, "err");
-    else setMsg(`${fmt(itemsBy.page.length)}개를 모았습니다.\n목록을 확인하고 지우기를 누르세요.`, itemsBy.page.length ? "ok" : "warn");
+    else {
+      const miss = failedTabs.length ? `\n${failedTabs.join("·")} 탭은 불러오지 못해 빠졌습니다.` : "";
+      setMsg(`${fmt(itemsBy.page.length)}개를 살펴봤습니다.${miss}\n목록을 확인하고 지우기를 누르세요.`, itemsBy.page.length && !miss ? "ok" : "warn");
+    }
     refresh();
   }
 
@@ -798,6 +867,7 @@
 
   function enterRun() {
     logLines = [];
+    failedTabs = [];
     $("#log").textContent = "";
     showScreen("run");
     $("#runTitle").textContent = "정리 중";
@@ -832,6 +902,7 @@
     let info = `지움 ${fmt(state.done)} · 이미 없음 ${fmt(state.gone)} · 실패 ${fmt(state.failed)}`;
     if (state.stream) info += `\n살펴본 글 ${fmt(instantScanned)}개 중 ${fmt(state.total)}개가 대상이었습니다.`;
     else if (left > 0) info += `\n${fmt(left)}개가 남아 다음에 이어할 수 있습니다.`;
+    if (state.stream && failedTabs.length) info += `\n${failedTabs.join("·")} 탭은 불러오지 못해 지우지 못했습니다.`;
     $("#runInfo").textContent = info;
     $("#runInfo").className = "msg";
     log(finished ? "끝났습니다." : "멈췄습니다.");
@@ -917,21 +988,13 @@
       });
     });
 
-    // 지울 곳 고르기: 누르면 그 탭으로 이동한다
-    $$("[data-target]").forEach((b) =>
-      b.addEventListener("click", () => {
-        if (collecting) return;
-        const t = TARGETS.find((x) => x[0] === b.dataset.target);
-        chosen = t[0];
-        if (t[0] === "likes") XC.gotoPath(t[2]);
-        else {
-          const me = XC.myHandle();
-          if (!me) return setMsg("로그인한 계정을 찾지 못했습니다. 페이지를 새로고침해 보세요.", "err");
-          XC.gotoPath(`/${me}${t[2]}`);
-        }
+    // 지울 종류 토글: 바꾸면 전에 모은 목록은 비운다(읽어야 할 탭이 달라진다). 지우기는 버튼을 눌러야 시작한다.
+    $$("[data-target]").forEach((el) =>
+      el.addEventListener("change", () => {
+        itemsBy.page = [];
         disarm();
         setMsg("");
-        setTimeout(refresh, 300);
+        refresh();
       })
     );
 
@@ -969,7 +1032,6 @@
     $("#exportCsv").addEventListener("click", () => download(`트위터청소기_대상_${stamp()}.csv`, XC.toCsv(filtered)));
     $("#clearItems").addEventListener("click", () => {
       itemsBy[mode] = [];
-      pageKindAtCollect = null;
       disarm();
       setMsg("");
       refresh();

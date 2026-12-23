@@ -114,6 +114,8 @@
     if (parts[1] === "with_replies") return "replies";
     if (parts[1] === "reposts") return "reposts";
     if (parts[1] === "likes") return "likes";
+    // 미디어는 사진(?filter=photo)과 동영상(그 밖)으로 나뉜다.
+    if (parts[1] === "media") return /[?&]filter=photo\b/.test(location.search) ? "photos" : "videos";
     return null;
   };
 
@@ -154,6 +156,19 @@
     if (!kind) return [];
     const me = XC.myHandle();
     const out = [];
+    if (kind === "photos" || kind === "videos") {
+      // 사진·동영상 화면은 격자라서 글 대신 미디어 링크(/아이디/status/ID/photo/1)를 읽는다.
+      const seen = new Set();
+      for (const a of document.querySelectorAll('a[href*="/status/"]')) {
+        const m = (a.getAttribute("href") || "").match(/^\/([^/]+)\/status\/(\d+)\/(photo|video)\//);
+        if (!m || m[1].toLowerCase() !== me || seen.has(m[2])) continue;
+        seen.add(m[2]);
+        const d = XC.idToDate(m[2]);
+        const media = { photo: kind === "photos" || m[3] === "photo", video: kind === "videos" || m[3] === "video" };
+        out.push({ id: m[2], type: "tweet", date: d ? d.toISOString() : null, text: "", likes: null, media, src: "page" });
+      }
+      return out;
+    }
     for (const art of document.querySelectorAll('article[data-testid="tweet"]')) {
       const link = statusLink(art);
       if (!link) continue;
