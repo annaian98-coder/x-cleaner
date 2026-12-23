@@ -54,6 +54,13 @@
     return "";
   }
 
+  // 조건 한 줄: 토글과, 켰을 때만 보이는 입력칸
+  const condRow = (id, label, body = "", sub = "") => `
+            <div class="crow">
+              <label><span>${label}${sub ? `<small>${sub}</small>` : ""}</span><input type="checkbox" role="switch" class="switch" id="${id}"></label>
+              ${body ? `<div class="cbody" data-for="${id}" hidden>${body}<p class="msg err" data-err="${id}" hidden></p></div>` : ""}
+            </div>`;
+
   // ---------- 상태 ----------
   let host = null;
   let $ = null;
@@ -159,6 +166,16 @@
   .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .actions.one { grid-template-columns: 1fr; }
   .actions button { font-size: 16px; line-height: 24px; padding: 8px 12px; }
+  /* 조건 목록 */
+  .crows { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+  .crow { padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .crow + .crow, .cnote + .crow { border-top: 1px solid var(--line); }
+  .crow > label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; cursor: pointer; }
+  .crow small { display: block; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--muted); }
+  .cbody { display: flex; flex-direction: column; gap: 4px; }
+  .inl { display: flex; align-items: center; gap: 8px; }
+  .inl span { flex: none; font-size: 12px; color: var(--muted); }
+  .cnote { padding: 0 12px 8px; }
   /* 지울 종류 토글 */
   .target { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .target label { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-weight: 600; cursor: pointer; }
@@ -273,25 +290,23 @@
 
         <section id="secCond" class="collapsed">
           ${fold("조건", `<span class="sum" id="condSum"></span>`)}
-          <div class="grid2">
-            <label class="f">이 날부터<input type="text" id="from" class="num" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="2024-01-01"></label>
-            <label class="f">이 날까지<input type="text" id="to" class="num" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="20241231"></label>
+          <p class="sub">지울 범위 좁히기</p>
+          <div class="crows">
+            ${condRow("onDate", "기간", `<div class="inl"><input type="text" id="from" class="num" aria-label="이 날부터" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="처음부터"><span>~</span><input type="text" id="to" class="num" aria-label="이 날까지" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="지금까지"></div><p class="hint">2024-01-01처럼 적습니다. 마음은 원글이 올라온 날 기준입니다.</p>`)}
+            ${condRow("onInclude", "이 단어가 있는 글만", `<input type="text" id="include" aria-label="이 단어가 있는 글만" placeholder="예: 시험, 과제 (쉼표로 구분)">`)}
           </div>
-          <p class="msg err" id="dateMsg" hidden></p>
-          <label class="f">이 단어가 있는 글만 (쉼표로 구분)<input type="text" id="include" placeholder="예: 시험, 과제"></label>
           <p class="sub">남길 글</p>
-          <div class="grid2">
-            <label class="check"><input type="checkbox" id="keepPinned"> 메인트윗</label>
-            <label class="check"><input type="checkbox" id="keepSelfLiked"> 내가 마음 누른 글</label>
-            <label class="check"><input type="checkbox" id="keepPhoto"> 사진 있는 글</label>
-            <label class="check"><input type="checkbox" id="keepVideo"> 동영상 있는 글</label>
+          <div class="crows">
+            ${condRow("keepPinned", "메인트윗")}
+            <p class="msg cnote" id="pinnedMsg" hidden></p>
+            ${condRow("keepSelfLiked", "내가 마음 누른 글")}
+            ${condRow("keepPhoto", "사진 있는 글")}
+            ${condRow("keepVideo", "동영상 있는 글")}
+            ${condRow("onExclude", "이 단어가 있는 글", `<input type="text" id="exclude" aria-label="이 단어가 있는 글 남기기" placeholder="예: 공지, 고정 (쉼표로 구분)">`)}
+            ${condRow("onLikes", "마음 많이 받은 글", `<div class="inl"><input type="number" id="keepLikes" aria-label="마음 개수" min="0" placeholder="100"><span>개 이상</span></div>`)}
+            ${condRow("onIds", "특정 글", `<textarea id="keepIds" aria-label="남길 글 주소 또는 ID" placeholder="글 주소 또는 ID, 여러 개 가능"></textarea>`)}
+            ${condRow("onThreads", "타래", `<textarea id="keepThreads" aria-label="타래 첫 글 주소 또는 ID" placeholder="첫 글 주소 또는 ID, 여러 개 가능"></textarea>`, "첫 글과 그 아래 이어 쓴 내 글")}
           </div>
-          <p class="msg" id="pinnedMsg" hidden></p>
-          <label class="f">이 단어가 있는 글<input type="text" id="exclude" placeholder="예: 공지, 고정"></label>
-          <label class="f">마음 이만큼 이상 받은 글<input type="number" id="keepLikes" min="0" placeholder="비우면 적용 안 함"></label>
-          <label class="f">특정 글 (주소 또는 ID, 여러 개 가능)<textarea id="keepIds" placeholder="https://x.com/아이디/status/1234567890"></textarea></label>
-          <label class="f">타래 (첫 글 주소 또는 ID, 그 아래 이어진 내 글도 남김)<textarea id="keepThreads" placeholder="https://x.com/아이디/status/1234567890"></textarea></label>
-          <p class="hint">마음은 원글이 올라온 날 기준입니다.</p>
         </section>
 
         <section id="secList" hidden>
@@ -482,6 +497,7 @@
     return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
   }
   function dateError() {
+    if (!$("#onDate").checked) return "";
     const f = normDate($("#from").value);
     const t = normDate($("#to").value);
     if (f === null || t === null) return "날짜는 2024-01-01 또는 20240101처럼 입력하세요.";
@@ -490,17 +506,38 @@
   }
 
   // ---------- 조건 ----------
+  // 입력칸이 있는 조건은 토글을 켰을 때만 쓴다. 꺼도 적은 값은 남겨 둔다.
+  const condVal = (toggle, input) => ($(toggle).checked ? $(input).value : "");
+
+  // 켜 놓고 비워 두거나 잘못 적은 조건. 조건이 적용된 줄 알고 지우는 일을 막으려고 고칠 때까지 시작하지 않는다.
+  function condErrors() {
+    const e = {};
+    const on = (id) => $("#" + id).checked;
+    if (on("onDate")) e.onDate = dateError() || (!$("#from").value.trim() && !$("#to").value.trim() ? "날짜를 하나 이상 적어야 시작할 수 있습니다." : "");
+    if (on("onInclude") && !XC.splitKeywords($("#include").value).length) e.onInclude = "단어를 적어야 시작할 수 있습니다.";
+    if (on("onExclude") && !XC.splitKeywords($("#exclude").value).length) e.onExclude = "단어를 적어야 시작할 수 있습니다.";
+    if (on("onLikes") && !($("#keepLikes").value !== "" && Number($("#keepLikes").value) >= 0)) e.onLikes = "마음 개수를 적어야 시작할 수 있습니다.";
+    for (const [id, input] of [["onIds", "#keepIds"], ["onThreads", "#keepThreads"]]) {
+      if (!on(id)) continue;
+      const toks = $(input).value.split(/[\s,]+/).filter(Boolean);
+      if (!toks.length) e[id] = "글 주소나 ID를 적어야 시작할 수 있습니다.";
+      else if (toks.some((t) => !XC.parseIds(t).size)) e[id] = "알아볼 수 없는 주소나 ID가 있습니다.";
+    }
+    for (const k in e) if (!e[k]) delete e[k];
+    return e;
+  }
+
   function readFilters() {
     return {
       types: mode === "archive" ? XC.TYPES.filter((t) => $(`input[data-type="${t}"]`).checked) : XC.TYPES,
       targets: mode === "page" ? selected() : null,
-      from: normDate($("#from").value) || "",
-      to: normDate($("#to").value) || "",
-      include: $("#include").value,
-      exclude: $("#exclude").value,
-      keepMinLikes: $("#keepLikes").value,
-      keepIds: $("#keepIds").value,
-      keepThreads: $("#keepThreads").value,
+      from: normDate(condVal("#onDate", "#from")) || "",
+      to: normDate(condVal("#onDate", "#to")) || "",
+      include: condVal("#onInclude", "#include"),
+      exclude: condVal("#onExclude", "#exclude"),
+      keepMinLikes: condVal("#onLikes", "#keepLikes"),
+      keepIds: condVal("#onIds", "#keepIds"),
+      keepThreads: condVal("#onThreads", "#keepThreads"),
       keepPinned: $("#keepPinned").checked,
       pinnedIds: pinnedSet,
       keepSelfLiked: $("#keepSelfLiked").checked,
@@ -551,7 +588,7 @@
       el.textContent = pinnedSet.size ? `메인트윗 ${fmt(pinnedSet.size)}개는 남깁니다.` : "메인트윗이 없습니다.";
     } else {
       el.className = "msg warn";
-      el.textContent = "메인트윗을 확인하지 못했습니다.\n페이지를 새로고침한 뒤 다시 체크하세요.";
+      el.textContent = "메인트윗을 확인하지 못했습니다.\n페이지를 새로고침한 뒤 다시 켜세요.";
     }
     refresh();
     return pinnedSet;
@@ -611,14 +648,19 @@
   // 실행 버튼: 기본 정리는 [미리보기][바로 지우기] → 모은 뒤 [다시 모으기][N개 지우기], 아카이브는 [N개 지우기]
   function updateActions() {
     const running = XC.engine.isRunning();
-    const dErr = dateError();
+    const errs = condErrors();
+    const blocked = Object.keys(errs).length > 0;
     const active = host && host.shadowRoot && host.shadowRoot.activeElement;
     const typing = ["#from", "#to"].some((sel) => active === $(sel) && $(sel).value.trim().length < 8);
-    $("#dateMsg").hidden = !dErr || typing;
-    $("#dateMsg").textContent = dErr;
+    $$(".cbody").forEach((el) => (el.hidden = !$("#" + el.dataset.for).checked));
+    $$("[data-err]").forEach((el) => {
+      const text = errs[el.dataset.err] || "";
+      el.hidden = !text || (el.dataset.err === "onDate" && typing); // 날짜를 적는 중에는 재촉하지 않는다
+      el.textContent = text;
+    });
     $("#from").setAttribute("aria-invalid", normDate($("#from").value) === null ? "true" : "false");
     $("#to").setAttribute("aria-invalid", normDate($("#to").value) === null ? "true" : "false");
-    if (dErr && !typing) setFold("#secCond", false);
+    if (blocked && !typing) setFold("#secCond", false);
 
     const collect = $("#collect");
     const start = $("#start");
@@ -628,7 +670,7 @@
     if (mode === "archive") {
       collect.hidden = true;
       $("#actions").classList.add("one");
-      start.disabled = running || !!dErr || !filtered.length;
+      start.disabled = running || blocked || !filtered.length;
       if (!armed) start.textContent = filtered.length ? `${fmt(filtered.length)}개 지우기` : "지우기";
       if (!hasList) setHint("파일을 고르면 지울 글 목록이 나옵니다.");
       return;
@@ -638,7 +680,7 @@
     $("#actions").classList.remove("one");
     collect.textContent = collecting ? "모으기 멈추기" : hasList ? "다시 모으기" : "미리보기";
     collect.disabled = running || (!picked && !collecting);
-    start.disabled = running || collecting || !!dErr || !picked || (hasList && !filtered.length);
+    start.disabled = running || collecting || blocked || !picked || (hasList && !filtered.length);
     if (!armed) start.textContent = hasList ? (filtered.length ? `${fmt(filtered.length)}개 지우기` : "지우기") : "바로 지우기";
     if (!picked && !collecting) setHint("위에서 지울 것을 하나 이상 켜세요.");
     else if (!collecting) setHint("");
@@ -1006,10 +1048,16 @@
     });
 
     // 조건
-    $$("input[data-type], #from, #to, #include, #exclude, #keepLikes, #keepIds, #keepThreads, #keepSelfLiked, #keepPhoto, #keepVideo").forEach((el) =>
+    $$("input[data-type], #onDate, #onInclude, #onExclude, #onLikes, #onIds, #onThreads, #from, #to, #include, #exclude, #keepLikes, #keepIds, #keepThreads, #keepSelfLiked, #keepPhoto, #keepVideo").forEach((el) =>
       el.addEventListener("input", () => {
         disarm();
         refresh();
+      })
+    );
+    // 입력칸이 있는 조건을 켜면 바로 적을 수 있게 커서를 옮긴다.
+    $$(".cbody").forEach((el) =>
+      $("#" + el.dataset.for).addEventListener("change", (e) => {
+        if (e.target.checked) el.querySelector("input, textarea").focus();
       })
     );
     ["#from", "#to"].forEach((sel) =>
