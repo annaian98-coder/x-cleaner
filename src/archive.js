@@ -92,8 +92,26 @@
 
   XC.mergeItems = function (base, add) {
     const map = new Map(base.map((it) => [XC.itemKey(it), it]));
-    for (const it of add) if (!map.has(XC.itemKey(it))) map.set(XC.itemKey(it), it);
+    for (const it of add) {
+      const old = map.get(XC.itemKey(it));
+      if (!old) map.set(XC.itemKey(it), it);
+      // 같은 글이 여러 탭에 나오면 미디어 표시를 합친다.
+      else if (it.media) old.media = { photo: !!(old.media && old.media.photo) || it.media.photo, video: !!(old.media && old.media.video) || it.media.video };
+    }
     return [...map.values()];
+  };
+
+  // 사진·동영상 탭에 나온 글인데 미디어 정보를 못 읽었으면 그 탭의 미디어가 있는 글로 본다.
+  XC.tagMedia = function (items, tab) {
+    if (tab !== "photos" && tab !== "videos") return items;
+    return items.map((it) => (it.media && (it.media.photo || it.media.video) ? it : { ...it, media: { photo: tab === "photos", video: tab === "videos" } }));
+  };
+
+  // 켠 종류(tweet, reply, retweet, like, photo, video) 중 하나라도 해당하면 true.
+  XC.matchTargets = function (it, targets) {
+    if (targets.has(it.type)) return true;
+    if (it.type !== "tweet" && it.type !== "reply") return false;
+    return !!it.media && ((targets.has("photo") && !!it.media.photo) || (targets.has("video") && !!it.media.video));
   };
 
   XC.splitKeywords = (s) =>
@@ -135,7 +153,7 @@
     return threadIds;
   }
 
-  // f: { types, from, to, include, exclude, keepMinLikes, keepIds, keepThreads, threadIds(Set), keepPinned, pinnedIds(Set), keepSelfLiked }
+  // f: { types, targets(Set, 없으면 전부), from, to, include, exclude, keepMinLikes, keepIds, keepThreads, threadIds(Set), keepPinned, pinnedIds(Set), keepSelfLiked }
   // from/to는 "YYYY-MM-DD", 둘 다 그 날을 포함한다(사용자 현지 시간 기준).
   XC.filterItems = function (items, f) {
     const types = new Set(f.types || XC.TYPES);
@@ -147,9 +165,13 @@
     const keep = XC.parseIds(f.keepIds);
     const roots = XC.parseIds(f.keepThreads);
     const threadIds = roots.size ? markThreads(items, roots, f.threadIds || new Set()) : null;
-    const stats = { noDate: 0, thread: 0, threadUnknown: 0 };
+    const stats = { noDate: 0, thread: 0, threadUnknown: 0, offTarget: 0 };
     const out = items.filter((it) => {
       if (!types.has(it.type)) return false;
+      if (f.targets && !XC.matchTargets(it, f.targets)) {
+        stats.offTarget++;
+        return false; // 고르지 않은 종류
+      }
       if (keep.has(it.id)) return false;
       const mine = it.type === "tweet" || it.type === "reply";
       if (threadIds && mine) {
@@ -165,8 +187,8 @@
       }
       if (f.keepPinned && mine && f.pinnedIds && f.pinnedIds.has(it.id)) return false; // 고정한 글
       if (f.keepSelfLiked && mine && it.selfLiked) return false; // 내가 마음 누른 내 글
-      if (f.keepPhoto && it.media && it.media.photo) return false; // 사진 있는 글
-      if (f.keepVideo && it.media && it.media.video) return false; // 동영상 있는 글
+      if (f.keepPhoto && mine && it.media && it.media.photo) return false; // 사진 있는 내 글. 재게시와 마음에는 적용하지 않는다
+      if (f.keepVideo && mine && it.media && it.media.video) return false; // 동영상 있는 내 글
       if (from != null || to != null) {
         if (!it.date) {
           stats.noDate++;
