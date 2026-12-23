@@ -31,7 +31,7 @@
     ["video", "동영상"],
   ];
   const TARGET_LABEL = Object.fromEntries(TARGETS);
-  // 지울 종류와 남길 글에 함께 켜면 서로 부딪히는 짝. 한쪽을 켜면 다른 쪽을 끈다.
+  // 지울 종류의 사진·동영상과 남길 글의 같은 조건은 늘 반대로 움직인다. 지울 종류에서 끄면 그 글을 남긴다는 뜻이다.
   const MEDIA_PAIRS = [["photo", "#keepPhoto"], ["video", "#keepVideo"]];
   const TAB_LABEL = { posts: "게시물", replies: "답글", reposts: "재게시", photos: "사진", videos: "동영상", likes: "마음" };
   const TAB_PATH = { posts: "", replies: "/with_replies", reposts: "/reposts", photos: "/media?filter=photo", videos: "/media", likes: "/i/history/likes" };
@@ -49,11 +49,17 @@
   }
   // 토글 아래에 보일 설명
   function targetHint(sel) {
-    const media = ["photo", "video"].filter((k) => sel.has(k)).map((k) => TARGET_LABEL[k]);
-    if (media.length) return `${media.join("·")}이 있는 글은 트윗이든 답글이든 글까지 지웁니다.`;
-    if (sel.has("tweet") && !sel.has("reply")) return "트윗은 인용까지 지우고 답글은 남깁니다. 타래로 이어 쓴 글도 답글이라 남습니다.";
-    if (sel.has("reply") && !sel.has("tweet")) return "답글(멘션)만 지우고 트윗은 남깁니다.";
-    return "";
+    const names = (on) => MEDIA_PAIRS.filter(([k]) => sel.has(k) === on).map(([k]) => TARGET_LABEL[k]).join("·");
+    const onMedia = names(true);
+    const offMedia = names(false);
+    const tweet = sel.has("tweet");
+    const reply = sel.has("reply");
+    const out = [];
+    if (onMedia && !(tweet && reply)) out.push(`${onMedia}이 있는 글은 트윗이든 답글이든 글까지 지웁니다.`);
+    else if (tweet && !reply) out.push("트윗은 인용까지 지우고 답글은 남깁니다. 타래로 이어 쓴 글도 답글이라 남습니다.");
+    else if (reply && !tweet) out.push("답글(멘션)만 지우고 트윗은 남깁니다.");
+    if (offMedia && (tweet || reply || onMedia)) out.push(`${offMedia}이 있는 글은 남깁니다.`);
+    return out.join(" ");
   }
 
   // 조건 한 줄: 토글과, 켰을 때만 보이는 입력칸
@@ -79,6 +85,7 @@
   let switchReason = "";
   let instantScanned = 0;
   let runKindFixed = "";
+  let collectedSel = new Set(); // 미리보기로 모을 때 켜져 있던 지울 종류
   let failedTabs = []; // 이번 실행에서 불러오지 못한 탭
 
   // 켜져 있는 지울 종류
@@ -271,7 +278,7 @@
         <section id="secTarget">
           <h2>무엇을 지울까요?</h2>
           <div class="target" role="group" aria-label="지울 종류">
-            ${TARGETS.map(([k, label]) => `<label>${label}<input type="checkbox" role="switch" class="switch" data-target="${k}"></label>`).join("")}
+            ${TARGETS.map(([k, label]) => `<label>${label}<input type="checkbox" role="switch" class="switch" data-target="${k}"${k === "like" ? "" : " checked"}></label>`).join("")}
           </div>
           <p class="hint" id="targetHint" hidden></p>
           <p class="hint">켜기만 해서는 지워지지 않습니다. 아래 버튼을 눌러야 시작합니다.</p>
@@ -596,6 +603,13 @@
     return pinnedSet;
   }
 
+  // 지울 종류가 바뀐 뒤 처리. 모을 때 없던 종류를 켰으면 읽어야 할 탭이 달라지므로 목록을 비우고, 줄이기만 했으면 다시 거르기만 한다.
+  function targetsChanged() {
+    if ([...selected()].some((k) => !collectedSel.has(k))) itemsBy.page = [];
+    disarm();
+    refresh();
+  }
+
   // ---------- 화면 갱신 ----------
   function refresh() {
     if (!$) return;
@@ -855,7 +869,8 @@
     disarm();
     setMsg("모으는 중…");
     refresh();
-    const col = makeCollector(selected());
+    collectedSel = selected();
+    const col = makeCollector(collectedSel);
     let failed = null;
     try {
       let batch;
@@ -1033,29 +1048,23 @@
       });
     });
 
-    // 지울 종류 토글: 바꾸면 전에 모은 목록은 비운다(읽어야 할 탭이 달라진다). 지우기는 버튼을 눌러야 시작한다.
+    // 지울 종류 토글. 지우기는 버튼을 눌러야 시작한다.
     $$("[data-target]").forEach((el) =>
       el.addEventListener("change", () => {
-        itemsBy.page = [];
-        disarm();
         setMsg("");
         const pair = MEDIA_PAIRS.find(([t]) => t === el.dataset.target);
-        if (pair && el.checked && $(pair[1]).checked) {
-          $(pair[1]).checked = false;
-          setMsg(`조건의 '${TARGET_LABEL[pair[0]]} 있는 글' 남기기를 껐습니다.`, "warn");
+        if (pair) $(pair[1]).checked = !el.checked;
+        if (pair && selected().size) {
+          setMsg(`조건의 '${TARGET_LABEL[pair[0]]} 있는 글' 남기기도 함께 ${el.checked ? "껐습니다" : "켰습니다"}.`);
         }
-        refresh();
+        targetsChanged();
       })
     );
     MEDIA_PAIRS.forEach(([t, keep]) =>
       $(keep).addEventListener("change", (e) => {
-        const target = $(`[data-target="${t}"]`);
-        if (!e.target.checked || !target.checked) return;
-        target.checked = false;
-        itemsBy.page = []; // 지울 종류가 달라졌으니 모은 목록을 비운다
-        disarm();
-        setMsg(`지울 종류에서 '${TARGET_LABEL[t]}'을 껐습니다.`, "warn");
-        refresh();
+        $(`[data-target="${t}"]`).checked = !e.target.checked;
+        if (mode === "page") setMsg(`지울 종류의 '${TARGET_LABEL[t]}'도 함께 ${e.target.checked ? "껐습니다" : "켰습니다"}.`);
+        targetsChanged();
       })
     );
 
@@ -1067,7 +1076,7 @@
     });
 
     // 조건
-    $$("input[data-type], #onDate, #onInclude, #onExclude, #onLikes, #onIds, #onThreads, #from, #to, #include, #exclude, #keepLikes, #keepIds, #keepThreads, #keepSelfLiked, #keepPhoto, #keepVideo").forEach((el) =>
+    $$("input[data-type], #onDate, #onInclude, #onExclude, #onLikes, #onIds, #onThreads, #from, #to, #include, #exclude, #keepLikes, #keepIds, #keepThreads, #keepSelfLiked").forEach((el) =>
       el.addEventListener("input", () => {
         disarm();
         refresh();

@@ -187,8 +187,8 @@
       }
       if (f.keepPinned && mine && f.pinnedIds && f.pinnedIds.has(it.id)) return false; // 고정한 글
       if (f.keepSelfLiked && mine && it.selfLiked) return false; // 내가 마음 누른 내 글
-      if (f.keepPhoto && it.media && it.media.photo) return false; // 사진 있는 글
-      if (f.keepVideo && it.media && it.media.video) return false; // 동영상 있는 글
+      if (f.keepPhoto && mine && it.media && it.media.photo) return false; // 사진 있는 내 글. 재게시와 마음에는 적용하지 않는다
+      if (f.keepVideo && mine && it.media && it.media.video) return false; // 동영상 있는 내 글
       if (from != null || to != null) {
         if (!it.date) {
           stats.noDate++;
