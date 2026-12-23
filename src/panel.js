@@ -31,6 +31,8 @@
     ["video", "동영상"],
   ];
   const TARGET_LABEL = Object.fromEntries(TARGETS);
+  // 지울 종류와 남길 글에 함께 켜면 서로 부딪히는 짝. 한쪽을 켜면 다른 쪽을 끈다.
+  const MEDIA_PAIRS = [["photo", "#keepPhoto"], ["video", "#keepVideo"]];
   const TAB_LABEL = { posts: "게시물", replies: "답글", reposts: "재게시", photos: "사진", videos: "동영상", likes: "마음" };
   const TAB_PATH = { posts: "", replies: "/with_replies", reposts: "/reposts", photos: "/media?filter=photo", videos: "/media", likes: "/i/history/likes" };
   // 켠 종류를 찾으려면 읽어야 할 탭. 한 묶음 안의 탭은 첫 탭 화면에서 번갈아 읽고, 묶음은 차례로 옮겨 가며 읽는다.
@@ -179,7 +181,7 @@
   /* 지울 종류 토글 */
   .target { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .target label { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-weight: 600; cursor: pointer; }
-  .target label:has(input:disabled) { opacity: .5; cursor: not-allowed; }
+  .target label:has(input:disabled), .crow > label:has(input:disabled) { opacity: .5; cursor: not-allowed; }
   .switch { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 40px; height: 24px; margin: 0; border-radius: 9999px; background: var(--switch-off); cursor: inherit; transition: background-color 300ms cubic-bezier(0.22,1,0.36,1); }
   .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 9999px; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform 300ms cubic-bezier(0.22,1,0.36,1); }
   .switch:checked { background: var(--accent); }
@@ -604,6 +606,7 @@
     $("#targetHint").hidden = !hint;
     $("#targetHint").textContent = hint;
     $$("[data-target]").forEach((el) => (el.disabled = collecting));
+    MEDIA_PAIRS.forEach(([, keep]) => ($(keep).disabled = collecting)); // 모으는 중에 지울 종류가 바뀌지 않게 한다
 
     // 아카이브 종류 칸
     const all = XC.countByType(itemsBy.archive);
@@ -1036,6 +1039,22 @@
         itemsBy.page = [];
         disarm();
         setMsg("");
+        const pair = MEDIA_PAIRS.find(([t]) => t === el.dataset.target);
+        if (pair && el.checked && $(pair[1]).checked) {
+          $(pair[1]).checked = false;
+          setMsg(`조건의 '${TARGET_LABEL[pair[0]]} 있는 글' 남기기를 껐습니다.`, "warn");
+        }
+        refresh();
+      })
+    );
+    MEDIA_PAIRS.forEach(([t, keep]) =>
+      $(keep).addEventListener("change", (e) => {
+        const target = $(`[data-target="${t}"]`);
+        if (!e.target.checked || !target.checked) return;
+        target.checked = false;
+        itemsBy.page = []; // 지울 종류가 달라졌으니 모은 목록을 비운다
+        disarm();
+        setMsg(`지울 종류에서 '${TARGET_LABEL[t]}'을 껐습니다.`, "warn");
         refresh();
       })
     );
