@@ -12,6 +12,8 @@
     DeleteRetweet: "iQtK4dl5hBmXewYZuEOKVw",
     FavoriteTweet: "lI07N6Otwv1PhnEgXILM7A",
     UnfavoriteTweet: "ZYKSe-w7KEslx3JhSIk5LA",
+    // 개편된 X의 번들에는 이 이름이 없어 찾을 수 없지만 요청은 여전히 동작한다(2026-12-31 확인).
+    UserTweets: "E3opETHurmVJflFsUBVuUQ",
   };
 
   let queryIds = { ...FALLBACK_IDS };
@@ -425,6 +427,32 @@
     return { items, cursor: out.cursor, found: out.tweets.length, types: [...out.types] };
   };
 
+  // 글이 하나도 없는 탭인지 본다. X는 이때 페이지 표시와 팔로우 추천만 준다.
+  // 이름이 새로 생겨도 버티도록 응답 전체의 종류가 아니라 목록에 든 항목만 본다.
+  // 모르는 항목이 하나라도 있거나 목록을 못 찾으면 빈 탭으로 보지 않는다(응답 모양이 바뀐 것일 수 있다).
+  function isEmptyTimeline(json) {
+    const entries = [];
+    (function find(o) {
+      if (!o || typeof o !== "object") return;
+      if (Array.isArray(o)) return o.forEach(find);
+      for (const k in o) {
+        if (k === "entries" && Array.isArray(o[k])) entries.push(...o[k]);
+        else if (k === "entry" && o[k] && o[k].content) entries.push(o[k]); // 고정한 글
+        else if ((k === "moduleItems" || k === "module_items") && Array.isArray(o[k])) entries.push(...o[k]);
+        else find(o[k]);
+      }
+    })(json);
+    const typeOf = (o) => o.__typename || o.entryType || o.itemType || "";
+    const harmless = (o) => {
+      if (!o || typeof o !== "object") return false;
+      const inner = o.content || o.item || o.itemContent || o.item_content;
+      if (inner) return harmless(inner);
+      if (Array.isArray(o.items)) return o.items.every(harmless);
+      return /^(TimelineTimelineCursor|TimelineUser)$/.test(typeOf(o));
+    };
+    return entries.length > 0 && entries.every(harmless);
+  }
+
   const pageOp = {}; // 탭 -> 첫 페이지를 받은 요청 이름
   async function loadPage(kind, op, cursor) {
     let variables;
@@ -532,16 +560,18 @@
       const fb = KIND_OPS[kind] && KIND_OPS[kind].fallback;
       if (!cursor && !page.items.length && fb && op !== fb && queryIds[fb]) {
         // 개편 X의 UserOriginalsTimeline은 계정에 따라 글 없이 빈 목록만 준다(2026-12-19 확인). 예전 이름으로 다시 받는다.
-        const again = await loadPage(kind, fb, null).catch(() => null);
+        const again = await loadPage(kind, fb, null).catch((e) => {
+          if (e instanceof RateLimitError || e instanceof AuthError) throw e; // 확인하지 못했으니 빈 탭으로 넘기지 않는다
+          return null;
+        });
         if (again && again.page.items.length) {
           op = fb;
           ({ json, page } = again);
         }
       }
       if (!cursor) pageOp[kind] = op;
-      // 글이 하나도 없는 탭(예: 답글을 단 적이 없는 계정)은 X가 계정 정보와 페이지 표시만 준다. 빈 목록으로 끝낸다.
-      const EMPTY_TYPES = /^(User|TimelineUser|TimelineTimelineCursor|TimelineTimelineModule)$/;
-      if (!cursor && !page.items.length && !page.found && page.types.every((t) => EMPTY_TYPES.test(t))) {
+      // 글이 하나도 없는 탭(예: 답글을 단 적이 없는 계정)은 빈 목록으로 끝낸다.
+      if (!cursor && !page.found && isEmptyTimeline(json)) {
         return { items: [], cursor: null };
       }
       if (!cursor && !page.items.length) {

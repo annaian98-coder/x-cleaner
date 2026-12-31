@@ -817,7 +817,10 @@
             if (shouldStop()) return null;
             // 요청이 막혀 스크롤로 바꿨는데 한 개도 못 찾았으면 빈 탭이 아니라 못 읽은 것으로 알린다.
             if (switchReason && !got) fail(kinds[0], new Error(switchReason));
-            else okTabs++;
+            else {
+              okTabs++;
+              if (!got && !kinds.some((k) => failedTabs.includes(TAB_LABEL[k]))) log(`${kinds.map((k) => TAB_LABEL[k]).join("·")} 탭에 X가 보여 주는 글이 없습니다.`);
+            }
           } catch (e) {
             // 로그인 문제이거나, 남은 탭도 읽은 탭도 없으면 멈춘다.
             if (e instanceof XC.AuthError || (!groups.length && !okTabs)) throw e;
@@ -963,6 +966,7 @@
     if (state.stream) info += `\n살펴본 글 ${fmt(instantScanned)}개 중 ${fmt(state.total)}개가 대상이었습니다.`;
     else if (left > 0) info += `\n${fmt(left)}개가 남아 다음에 이어할 수 있습니다.`;
     if (state.stream && failedTabs.length) info += `\n${failedTabs.join("·")} 탭은 불러오지 못해 지우지 못했습니다.`;
+    if (finished && state.stream && !instantScanned && !failedTabs.length) info += "\n프로필에 게시물 수가 남아 있다면 X가 목록에 보여 주지 않는 글일 수 있습니다. 아카이브 정리를 써 보세요.";
     $("#runInfo").textContent = info;
     $("#runInfo").className = "msg";
     log(finished ? "끝났습니다." : "멈췄습니다.");
